@@ -291,9 +291,6 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
     var window: NSWindow!
     var web: WKWebView!
     let link = Link()
-    let speaker = SpeakerInstaller(findPort: { findPorts().first { $0["name"] == "Eilik" }?["path"] })
-    var waitingChip: String? { get { UserDefaults.standard.string(forKey: "speakerWaiting") } set { UserDefaults.standard.set(newValue, forKey: "speakerWaiting") } }
-    var checkedChips: [String] { get { UserDefaults.standard.stringArray(forKey: "speakerChecked") ?? [] } set { UserDefaults.standard.set(newValue, forKey: "speakerChecked") } }
     var activity: NSObjectProtocol?
     var webTest: String?   // a song path; see --webtest below
     lazy var saveFile = webTest != nil ? FileManager.default.temporaryDirectory.appendingPathComponent("eilik-webtest-\(getpid()).json") : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -335,12 +332,6 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
-    func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply {
-        guard speaker.busy else { return .terminateNow }
-        let a = NSAlert(); a.messageText = "Eilik is still busy"; a.informativeText = "Wait until the song has finished copying. Don't unplug Eilik."
-        a.runModal()
-        return .terminateCancel
-    }
     func applicationWillTerminate(_ n: Notification) { link.onState = nil; link.disconnect(wait: true) }
 
     func tell(_ o: [String: Any]) {
@@ -355,18 +346,15 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
             let saved = (try? String(contentsOf: saveFile, encoding: .utf8)) ?? ""
             tell(["t": "load", "json": saved])
             tell(["t": "ports", "ports": findPorts()])
-            speakerState()
             if let song = webTest { runWebTest(song) }
         case "addSongs": addSongs()
         case "song":
             if let p = b["path"] as? String, let id = b["id"] as? Int { sendSong(p, id) }
         case "scan": tell(["t": "ports", "ports": findPorts()])
         case "connect":
-            guard !speaker.busy else { return tell(["t": "state", "state": "off", "message": "Wait until the song has finished copying."]) }
             // Only connect to a port that the filtered list contains right now.
             if let p = b["path"] as? String, findPorts().contains(where: { $0["path"] == p }) { link.connect(p) }
             else { tell(["t": "state", "state": "off", "message": "Eilik was unplugged."]) }
-        case "speaker": speakerAction(b)
         case "disconnect": link.disconnect()
         case "frame":
             if let s = b["fb"] as? String, let d = Data(base64Encoded: s), let p = b["pos"] as? [Int] { link.submit(fb: [UInt8](d), pos: p, mode: MotorMode(rawValue: b["mode"] as? String ?? "") ?? .pose) }
@@ -384,74 +372,6 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.beginSheetModal(for: window) { done($0 == .OK ? panel.urls : nil) }
-    }
-
-    // MARK: Eilik's own speaker
-
-    lazy var slots: [[String: Any]] = danceSongs.compactMap { d in Original(d.id).map { ["id": d.id, "label": d.label, "seconds": $0.seconds] } }
-
-    /// step: "check" (never tried), "waiting" (needs a power switch), "ready"
-    func speakerState(_ message: String = "", error: Bool = false) {
-        let step = waitingChip != nil ? "waiting" : checkedChips.isEmpty ? "check" : "ready"
-        tell(["t": "speaker", "step": step, "songs": slots, "message": message, "error": error, "busy": speaker.busy])
-    }
-
-    func confirm(_ title: String, _ text: String, _ button: String) -> Bool {
-        let a = NSAlert()
-        a.messageText = title; a.informativeText = text
-        a.addButton(withTitle: "Cancel"); a.addButton(withTitle: button)
-        return a.runModal() == .alertSecondButtonReturn
-    }
-
-    func speakerAction(_ b: [String: Any]) {
-        guard !speaker.busy, let act = b["do"] as? String else { return }
-        var job: ((SpeakerInstaller) throws -> Void)?, after = ""
-        switch act {
-        case "check":
-            guard confirm("Run the safety check on Eilik?", "This restarts Eilik into update mode and writes nothing. You then switch Eilik off and on. If it doesn't wake up normally, you would need to repair it with an update in the official EnergizeLab app, and that hasn't been tested.\n\nMake sure Eilik is charged.", "Run Check") else { return }
-            job = { s in let r = try s.safetyCheck(); DispatchQueue.main.sync { self.waitingChip = r.chip } }
-            after = "Now switch Eilik off with its power switch, wait 5 seconds, and switch it on."
-        case "awake":
-            job = { s in
-                let r = try s.isAwake(expecting: self.waitingChip)
-                DispatchQueue.main.sync { self.checkedChips = Array(Set(self.checkedChips + [r.chip])); self.waitingChip = nil }
-            }
-            after = "Eilik is awake and working normally."
-        case "put", "restore":
-            guard waitingChip == nil, !checkedChips.isEmpty, let id = b["id"] as? String, let old = Original(id) else { return }
-            var data = old.bytes, date = old.date
-            if act == "put" {
-                guard let s = b["pcm"] as? String, let pcm = Data(base64Encoded: s), !pcm.isEmpty else { return }
-                data = old.replacingMusic(with: [UInt8](pcm))
-                let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: Date())
-                date = [c.year!, c.month!, c.day!, c.hour!, c.minute!, c.second!]
-                guard confirm("Put this song on Eilik?", "It replaces one of Eilik's dance songs on its memory card. This is unofficial, and a failed copy could damage that song or the card. Keep Eilik plugged in until it finishes.", "Put on Eilik") else { return }
-            } else {
-                guard confirm("Put the original song back?", "This copies the song that came with your EnergizeLab app back to Eilik. Keep Eilik plugged in until it finishes.", "Put Back") else { return }
-            }
-            let checked = checkedChips
-            job = { s in
-                let chip = try s.isAwake(expecting: nil).chip
-                guard checked.contains(chip) else { throw LinkError("This Eilik hasn't had the safety check yet.") }
-                // Saved first, so a failure partway still asks for the power switch.
-                DispatchQueue.main.sync { self.waitingChip = chip }
-                let r = try s.write(id, data, date: date)
-                DispatchQueue.main.sync { self.waitingChip = r.chip }
-            }
-            after = act == "put" ? "Your song is on Eilik. Switch Eilik off, wait 5 seconds, and switch it on." : "The original is back. Switch Eilik off, wait 5 seconds, and switch it on."
-        default: return
-        }
-        guard let job else { return }
-        link.disconnect(wait: true)
-        let stayAwake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Copying a song to Eilik")
-        speaker.progress = { text, part in DispatchQueue.main.async { self.tell(["t": "speakerProgress", "text": text, "part": part]) } }
-        speaker.run(job) { problem in
-            DispatchQueue.main.async {
-                ProcessInfo.processInfo.endActivity(stayAwake)
-                self.speakerState(problem ?? after, error: problem != nil)
-            }
-        }
-        speakerState()
     }
 
     func addSongs() {
@@ -484,7 +404,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
         tell(["t": "songs", "songs": [["name": "Test", "path": song]]])
         web.evaluateJavaScript("sound.volume=0;playSong(0)", completionHandler: nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [self] in
-            web.callAsyncJavaScript("return JSON.stringify({playing:!!song.node,at:+songTime().toFixed(1),length:+(song.buffer?.duration||0).toFixed(1),beats:song.beats?.length,bpm:song.bpm,moving:pose.some(v=>Math.abs(v)>.05),toast:$('toast').textContent,slots:speaker.songs.length,clip:song.buffer?(await clipFor(speaker.songs[0].seconds,2)).length:0})", arguments: [:], in: nil, in: .page) { r in
+            web.callAsyncJavaScript("return JSON.stringify({playing:!!song.node,at:+songTime().toFixed(1),length:+(song.buffer?.duration||0).toFixed(1),beats:song.beats?.length,bpm:song.bpm,moving:pose.some(v=>Math.abs(v)>.05),toast:$('toast').textContent})", arguments: [:], in: nil, in: .page) { r in
                 print(r); fflush(stdout)
                 try? FileManager.default.removeItem(at: self.saveFile)
                 exit(0)
@@ -564,31 +484,6 @@ if args.count == 3, args[1] == "--tunetest" {
     link.disconnect(wait: true)
     exit(0)
 }
-if args.count == 3, args[1] == "--speakertest" {
-    // Pretend Eilik only: a real robot's port is never a /dev/ttys path.
-    guard args[2].hasPrefix("/dev/ttys") else { print("pretend Eilik only"); exit(2) }
-    let s = SpeakerInstaller(findPort: { args[2] })
-    s.blockPause = 0
-    func step(_ name: String, _ job: @escaping (SpeakerInstaller) throws -> Void) {
-        let done = DispatchSemaphore(value: 0)
-        s.run(job) { print("\(name): \($0 ?? "ok")"); fflush(stdout); done.signal() }
-        done.wait()
-        usleep(400_000)      // the pretend Eilik gets switched off and on here
-    }
-    let o = Original("w/6/07/03/01")!
-    let tone = (0..<(soundRate * 5)).flatMap { i -> [UInt8] in
-        let v = UInt16(bitPattern: Int16(9000 * sin(Double(i) * 2 * .pi * 440 / Double(soundRate))))
-        return [UInt8(v & 255), UInt8(v >> 8), UInt8(v & 255), UInt8(v >> 8)]
-    }
-    step("check") { _ = try $0.safetyCheck() }
-    step("awake") { _ = try $0.isAwake(expecting: nil) }
-    step("put") { _ = try $0.write(o.id, o.replacingMusic(with: tone), date: [2026, 12, 24, 12, 0, 0]) }
-    step("awake") { _ = try $0.isAwake(expecting: nil) }
-    step("restore") { _ = try $0.write(o.id, o.bytes, date: o.date) }
-    step("awake") { _ = try $0.isAwake(expecting: nil) }
-    exit(0)
-}
-
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate

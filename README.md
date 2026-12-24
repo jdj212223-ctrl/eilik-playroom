@@ -12,7 +12,7 @@ This is an unofficial fan project. It is not made, approved or supported by Ener
 - **Moves:** wave, dance, hug and more, or set your own pose.
 - **Sound:** play your own songs on the Mac while Eilik dances to the beat, and give each mood a sound effect.
 - **Motor music:** Eilik's arms whir the tune of a song, moving faster for high notes and slower for low ones. Simple melodies work best.
-- **Games:** play on Eilik's screen with its arms as the controller. Climb away from a monster in *Don't Look Down* (it has a jumpscare), or play *Arm Pong*. The keyboard works too.
+- **Games:** play on Eilik's screen with its arms as the controller. Climb away from a monster in *Don't Look Down* (it has a jumpscare), or play *Arm Pong*. For now, use the keyboard: on a real Eilik the motors still hold the arms.
 - **Moods:** save a face, move and sound together, and play them all as a show.
 
 Everything above is live: it works while Eilik is plugged in and the app is open. Without a robot, the app still shows a preview.
@@ -35,15 +35,11 @@ git clone https://github.com/jdj212223-ctrl/eilik-playroom.git
 
 Then open `Eilik Playroom.app` in the `eilik-playroom` folder. Close RobotStudio and EnergizeLab before you connect, because only one app can use Eilik at a time.
 
-## Experimental: Eilik's own speaker
+## If your Eilik says "ready to update"
 
-> **Warning:** this part has only been tested on a pretend Eilik. It could leave a real one stuck in update mode, or damage a song or its memory card.
+Versions 1.2 to 1.4 had an experimental feature for putting songs on Eilik's own speaker. Its safety check left a real Eilik in update mode, and switching it off and on did not help. The feature was removed in 1.4.1.
 
-Eilik has no known USB command for playing sound. Its built-in dance songs are WAV files on its memory card, though, so the app can replace one with part of your song. It needs the official EnergizeLab app in Applications, because the original songs are read from there. None of Energize Lab's files are in this repository.
-
-- A safety check comes first. It puts Eilik into update mode, writes nothing, and asks you to switch Eilik off and on.
-- The official updater ends by reinstalling the firmware. This app never does, and it has no commands for writing firmware or formatting the card.
-- "Put original back" restores the version that came with your EnergizeLab app, which may be older than the one on your Eilik.
+If this happened to you, keep Eilik plugged in, close every other app that uses it, and run a normal online update in the official EnergizeLab app.
 
 ## How it stays safe
 
@@ -54,14 +50,10 @@ Eilik has no known USB command for playing sound. Its built-in dance songs are W
 
 ## Tests
 
-These use a pretend Eilik on a virtual port, never a real one. The second also needs the EnergizeLab app installed.
+This uses a pretend Eilik on a virtual port, never a real one.
 
 ```bash
 python3 test/fake_eilik.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
-```
-
-```bash
-python3 test/fake_speaker.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
 ```
 
 This one checks that motor music keeps the notes of a tune, and needs Node:

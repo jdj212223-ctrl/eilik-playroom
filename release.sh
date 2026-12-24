@@ -20,17 +20,14 @@ BIN="$APP/Contents/MacOS/EilikPlayroom"
 codesign --verify --strict "$APP"
 
 python3 -B test/fake_eilik.py "$BIN" & A=$!
-python3 -B test/fake_speaker.py "$BIN" normal "wrong robot" "bad card" & B=$!
-python3 -B test/fake_speaker.py "$BIN" stuck "no confirm" & C=$!
-python3 -B test/fake_speaker.py "$BIN" "old boot" "old firmware" "no boot version" & D=$!
 node test/tune_test.js & E=$!
-OK=1; for p in $A $B $C $D $E; do wait $p || OK=0; done
+OK=1; for p in $A $E; do wait $p || OK=0; done
 [ $OK = 1 ] || { echo "Tests failed. Nothing was released."; exit 1; }
 
 ZIP="$WORK/Eilik-Playroom-$V.zip"
 ditto -c -k --keepParent "$APP" "$ZIP"
 printf '%s\n\n%s\n' "$1" "**Opening it:** you need an Apple silicon Mac with macOS 14 or later. Unzip, then open the app. It isn't signed with a paid Apple developer account, so macOS will block it the first time. To allow it, go to System Settings > Privacy & Security and choose Open Anyway.
 
-This is an unofficial fan project, not made or supported by Energize Lab. Putting songs on Eilik's own speaker is experimental." > "$WORK/notes.md"
+This is an unofficial fan project, not made or supported by Energize Lab." > "$WORK/notes.md"
 git push -q origin main
 gh release create "v$V" "$ZIP" --target "$(git rev-parse HEAD)" --title "Eilik Playroom $V" --notes-file "$WORK/notes.md"
