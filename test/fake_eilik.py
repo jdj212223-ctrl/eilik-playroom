@@ -1,7 +1,7 @@
 """Pretends to be Eilik on a virtual serial port and checks everything the app sends.
 Usage: python3 test/fake_eilik.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
 """
-import os, pty, select, subprocess, sys, time, tty
+import math, os, pty, select, subprocess, sys, time, tty
 
 LIMITS = {1: (1150, 1850), 2: (1150, 1850), 3: (1350, 1650), 4: (1300, 1700)}
 ck = lambda b: 255 - sum(b) % 256
@@ -22,11 +22,12 @@ assert frame(0xA2, [1]) == bytes.fromhex("AAAAAA0500A20157")
 def run(app, mode):
     master, slave = pty.openpty()
     tty.setraw(master); tty.setraw(slave)
-    tune = mode == "motor music"
-    gap, step, gaps = (0.03, 120, []) if tune else (0.08, 260, [])
-    p = subprocess.Popen([app, "--tunetest" if tune else "--selftest", os.ttyname(slave)], stdout=subprocess.PIPE, text=True)
+    tune, hands = mode == "motor music", mode == "hands on the arms"
+    gap, step, gaps = (0.03, 120, []) if tune else (0.03 if hands else 0.08, 260, [])
+    p = subprocess.Popen([app, "--tunetest" if tune else "--gametest" if hands else "--selftest", os.ttyname(slave)], stdout=subprocess.PIPE, text=True)
     pos = {i: 0 if mode == "wedged" else 1500 for i in LIMITS}
     seen, errors, buf, last_motor, last = {}, [], b"", 0, None
+    began, told = time.monotonic(), []
     while p.poll() is None:
         if not select.select([master], [], [], 0.05)[0]:
             continue
@@ -45,7 +46,16 @@ def run(app, mode):
             if cmd not in (0x01, 0xA1, 0xA2, 0xA4, 0xA6): errors.append(f"FORBIDDEN command {cmd:#x}")
             if cmd == 0xA6 and data != b"\0": errors.append("A6 with a value other than 0")
             if cmd == 0xA4 and len(data) != 1024: errors.append("bad display size")
-            if cmd == 0xA2:
+            if hands and cmd == 0xA1:           # someone moves the arms, also past the limits
+                t = time.monotonic() - began
+                if 0.6 < t < 4: pos[1], pos[2] = 1500 + int(450 * math.sin(t * 5)), 1500 + int(300 * math.sin(t * 3))
+            if hands and cmd == 0xA2 and time.monotonic() - began < 4:
+                for i in range(data[0]):
+                    m, v = data[1 + i * 3], int.from_bytes(data[2 + i * 3:4 + i * 3], "little")
+                    if m > 2: errors.append("moved the body or head")
+                    elif v != pos[m]: errors.append(f"pushed against the hand: {pos[m]} to {v}")
+                told.append(1)
+            elif cmd == 0xA2:
                 now = time.monotonic()
                 if now - last_motor < gap: errors.append("motor packets too fast")
                 if last_motor: gaps.append(now - last_motor)
@@ -65,6 +75,10 @@ def run(app, mode):
             os.write(master, r)
     out = p.stdout.read()
     print(f"[{mode}] commands:", {hex(k): v for k, v in seen.items()}, "| app said:", out.strip().replace("\n", " / "))
+    if hands:
+        if len(told) < 30: errors.append("the arms did not follow")
+        if set(pos.values()) != {1500}: errors.append(f"did not return to centre: {pos}")
+        if int(out.split()[-1]) < 60: errors.append("too few arm reports")
     if tune:
         if set(pos.values()) != {1500}: errors.append(f"did not return to centre: {pos}")
         if seen.get(0xA2, 0) < 40: errors.append("too few motor steps")
@@ -80,6 +94,6 @@ def run(app, mode):
     return not errors
 
 
-ok = [run(sys.argv[1], m) for m in ("normal", "silent", "wedged", "motor music")]
+ok = [run(sys.argv[1], m) for m in ("normal", "silent", "wedged", "motor music", "hands on the arms")]
 print("ALL PASS" if all(ok) else "FAILED")
 sys.exit(not all(ok))

@@ -56,6 +56,8 @@ p{margin:8px 0;color:var(--soft)}
 .mood span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px}
 .del{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;background:#fff;font-weight:700;line-height:24px;padding:0;opacity:0}
 .mood:hover .del,.del:focus-visible{opacity:1}
+.game{border:2px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;display:grid;grid-template-columns:128px 1fr;gap:4px 14px;align-items:center}
+.game canvas{width:128px;background:var(--screen);border-radius:8px;grid-row:span 3}.game b{font-size:16px}.game p{margin:0}.game button{justify-self:start}
 .song{display:grid;grid-template-columns:minmax(0,1fr) auto;margin-bottom:6px}
 .song button:first-child{text-align:left;font-weight:600;padding:10px 12px;border-radius:12px;border:2px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .song button:first-child:hover{border-color:#9db3c6}
@@ -79,7 +81,7 @@ p{margin:8px 0;color:var(--soft)}
 <aside id="side">
   <div id="tabs" role="tablist">
     <button role="tab" data-tab="face">Face</button><button role="tab" data-tab="draw">Draw</button>
-    <button role="tab" data-tab="words">Words</button><button role="tab" data-tab="move">Moves</button><button role="tab" data-tab="sound">Sound</button>
+    <button role="tab" data-tab="words">Words</button><button role="tab" data-tab="move">Moves</button><button role="tab" data-tab="sound">Sound</button><button role="tab" data-tab="games">Games</button>
   </div>
   <section class="panel" id="p-face">
     <h2>Eyes</h2><div class="grid" id="eyes"></div>
@@ -116,6 +118,12 @@ p{margin:8px 0;color:var(--soft)}
     <h2>If a real arm goes the wrong way</h2>
     <label class="check"><input type="checkbox" id="flip0">Flip the arm on the left</label>
     <label class="check"><input type="checkbox" id="flip1">Flip the arm on the right</label>
+  </section>
+  <section class="panel" id="p-games">
+    <h2>Play on Eilik's screen</h2>
+    <div id="gamelist"></div>
+    <p id="gamehelp"></p>
+    <p>When Eilik is connected, move its arms gently with your hands. They give way as you push. Never force an arm that feels stuck.</p>
   </section>
   <section class="panel" id="p-sound">
     <h2>Music</h2>
@@ -365,7 +373,7 @@ function drawBars(canvas){const c=canvas.getContext('2d'),f=new Uint8Array(meter
   for(let i=0;i<12;i++){const a=Math.floor(1.45**i),b=Math.max(a+1,Math.floor(1.45**(i+1)));let s=0;for(let j=a;j<b;j++)s=Math.max(s,f[j]||0);
     const h=Math.max(3,(s/255)**1.6*58);c.fillRect(5+i*10,H-3-h,7,h)}}
 function halt(){if(song.node){const n=song.node;song.node=null;n.onended=null;n.stop();n.disconnect()}}
-function start(at){halt();audio();const n=ac.createBufferSource();n.buffer=song.buffer;n.connect(band);n.connect(meter);
+function start(at){stopGame();halt();audio();const n=ac.createBufferSource();n.buffer=song.buffer;n.connect(band);n.connect(meter);
   song.from=clamp(at,0,Math.max(0,song.buffer.duration-.05));song.started=ac.currentTime;song.node=n;n.onended=()=>{song.node=null;song.from=0;nextSong()};n.start(0,song.from);songUI()}
 function pauseSong(){song.from=songTime();halt();songUI()}
 function playSong(i){if(!songs[i])return;audio();halt();song.i=i;song.buffer=null;song.from=0;song.bpm=0;const id=++loadId;songUI();
@@ -384,6 +392,70 @@ function songUI(){
   $('tempo').textContent=song.i>=0&&!song.buffer?'Finding the beat…':song.bpm?`${song.bpm} beats a minute`:song.buffer?'No steady beat, so Eilik sways':''}
 function addSongs(list){const was=songs.length;songs.push(...list.filter(s=>!songs.some(o=>o.path&&o.path===s.path)));songUI();store();if(!song.node&&songs.length>was)playSong(was)}
 
+/* ---------- Games: drawn on Eilik's 128 x 64 screen, played with its arms ----------
+   input: pull = how far the hands moved the arms since the last step, arms = where they are (-1 down, 1 up) */
+const best={climb:0};let game=null,gameId='',real=null,seenArms=null,pulled=0,keys={};
+const put=(c,s,x,y,size,align='left')=>{c.font=`800 ${size}px ui-rounded,system-ui,sans-serif`;c.textAlign=align;c.textBaseline='middle';c.fillText(s,x,y)};
+function ghoul(c,x,y,k,open){   // a pale face with hollow eyes; open = how wide the mouth is
+  c.save();c.translate(x,y);c.scale(k,k);c.fillStyle='#fff';c.beginPath();c.moveTo(-17,-6);c.bezierCurveTo(-19,-24,19,-24,17,-6);c.bezierCurveTo(16,8,11,12,9,18+open*9);c.lineTo(-9,18+open*9);c.bezierCurveTo(-11,12,-16,8,-17,-6);c.fill();
+  c.fillStyle='#000';for(const s of[-1,1]){c.beginPath();c.ellipse(s*7.5,-6,4.6,6.2,s*.25,0,TAU);c.fill()}
+  c.beginPath();c.ellipse(0,9+open*5,5+open*2.5,2.5+open*8,0,0,TAU);c.fill();
+  c.fillStyle='#fff';for(const s of[-1,1]){c.beginPath();c.arc(s*7.5,-5,1.4,0,TAU);c.fill()}
+  for(let i=-2;i<3;i++){const w=1.3,t=9+open*5-(2.5+open*8)*.95,b=9+open*5+(2.5+open*8)*.95;c.beginPath();c.moveTo(i*2.6-w,t);c.lineTo(i*2.6+w,t);c.lineTo(i*2.6,t+2+open*4);c.fill();c.beginPath();c.moveTo(i*2.6-w,b);c.lineTo(i*2.6+w,b);c.lineTo(i*2.6,b-2-open*4);c.fill()}
+  c.restore()}
+function noise(len,vol){const c=audio(),b=c.createBuffer(1,c.sampleRate*len,c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);const s=c.createBufferSource(),g=c.createGain();s.buffer=b;g.gain.value=vol;s.connect(g).connect(gain);s.start()}
+const scream=()=>{noise(1.1,.35);for(const f of[740,790,1180])note1(0,1.1,f,f*.45,.16,'sawtooth')};
+const GAMES={
+  climb:{name:"Don't Look Down",about:"Something is climbing up after you. Pump Eilik's arms to get away.",keys:'No Eilik? Tap the space bar to climb.',
+    make:()=>({t:0,h:0,gap:1,step:0,dark:0,beat:0,lunge:5,dead:0,intro:3}),
+    run(g,dt,inp){
+      if(g.dead){g.dead+=dt;return}
+      if(g.intro>0){g.intro-=dt;return}
+      g.t+=dt;const pull=Math.min(inp.pull,140);g.h+=pull*.004;g.step+=pull*.05;
+      g.lunge-=dt;if(g.lunge<-.8)g.lunge=3+Math.random()*5;
+      g.gap=Math.min(1,g.gap+pull*.0005-dt*(Math.min(.4,.15+g.t*.004)+Math.max(0,g.t-60)*.003+(g.lunge<0?.22:0)));
+      g.dark-=dt;if(g.dark<-4&&Math.random()<dt*.35){g.dark=.9;note1(0,.7,90,50,.2,'sawtooth')}
+      g.beat-=dt;if(g.beat<=0){g.beat=.35+g.gap*.75;note1(0,.12,62,42,.5);note1(.14,.12,55,38,.35)}
+      if(g.gap<=0){g.dead=.001;scream();const m=Math.floor(g.h);g.record=m>best.climb;if(g.record){best.climb=m;store()}}},
+    draw(c,g){
+      if(g.dead>2.2){put(c,'CAUGHT',64,18,20,'center');put(c,Math.floor(g.h)+' m',64,40,18,'center');if(g.record)put(c,'NEW BEST',64,57,10,'center');return}
+      if(g.dead){const k=1+Math.min(1,g.dead/.18)*1.35,j=g.dead<1.2?3:0;ghoul(c,64+(Math.random()-.5)*j,29+(Math.random()-.5)*j,k,1);return}   // no strobing, on purpose
+      const off=g.step%8,out=g.dark>0;
+      if(!out){c.strokeStyle='#fff';line(c,1,()=>{for(let y=-16+(g.step*.8)%16;y<72;y+=16)for(const s of[-1,1]){c.moveTo(64+s*64,y);c.lineTo(64+s*50,y);c.moveTo(64+s*50,y);c.lineTo(64+s*50,y+16);c.moveTo(64+s*57,y);c.lineTo(64+s*57,y+8)}});
+        line(c,2,()=>{for(const s of[-1,1]){c.moveTo(64+s*9,0);c.lineTo(64+s*9,64)}for(let y=off-8;y<72;y+=8){c.moveTo(55,y);c.lineTo(73,y)}});
+        const a=Math.sin(g.step*.4)*4;c.fillStyle='#000';c.fillRect(57,8,14,24);c.fillStyle='#fff';c.beginPath();c.arc(64,13,4,0,TAU);c.fill();rr(c,61,17,6,9,2);line(c,2,()=>{c.moveTo(61,19);c.lineTo(56,13+a);c.moveTo(67,19);c.lineTo(72,13-a);c.moveTo(62,25);c.lineTo(58,31-a);c.moveTo(66,25);c.lineTo(70,31+a)})}
+      const y=44+g.gap*44,near=1-g.gap;
+      if(out){for(const s of[-1,1]){c.beginPath();c.arc(64+s*(7+near*2),Math.min(58,y-6),2+near,0,TAU);c.fill()}}
+      else{c.strokeStyle='#fff';line(c,3,()=>{const r=Math.sin(g.t*9)*4;c.moveTo(48,y+10);c.lineTo(38,y-8+r);c.lineTo(54,y-18+r);c.moveTo(80,y+10);c.lineTo(90,y-8-r);c.lineTo(74,y-18-r)});ghoul(c,64,y+4,.85+near*.35,.25+near*.6)}
+      if(g.intro>0){c.fillStyle='#000';c.fillRect(0,20,W,26);c.fillStyle='#fff';put(c,g.intro>1?'CLIMB!':'GO',64,33,20,'center')}
+      else{c.fillStyle='#000';c.fillRect(0,0,30,12);c.fillStyle='#fff';put(c,Math.floor(g.h)+'m',2,6,10)}}},
+  pong:{name:'Arm Pong',about:'Each arm is a paddle. Raise and lower them to hit the ball. First to 5 wins.',keys:'No Eilik? Left side: W and S. Right side: up and down arrows.',
+    make:()=>({p:[32,32],s:[0,0],x:64,y:32,vx:44,vy:18,wait:3,won:0}),
+    run(g,dt,inp){
+      inp.arms.forEach((a,i)=>{g.p[i]=inp.live?32-a*24:g.p[i]+inp.push[i]*70*dt;g.p[i]=clamp(g.p[i],8,56)});
+      if(g.won)return;if(g.wait>0){g.wait-=dt;return}
+      g.x+=g.vx*dt;g.y+=g.vy*dt;if(g.y<2||g.y>62){g.vy=Math.abs(g.vy)*(g.y<2?1:-1);g.y=clamp(g.y,2,62)}
+      const i=g.vx<0?0:1,wall=i?W-7:7;
+      if((i?g.x>=wall:g.x<=wall)&&Math.abs(g.y-g.p[i])<11&&Math.abs(g.x-wall)<6){g.vx=-Math.sign(g.vx)*Math.min(100,Math.abs(g.vx)*1.07);g.vy=clamp(g.vy+(g.y-g.p[i])*3,-60,60);g.x=wall;note1(0,.06,i?660:520,i?660:520,.15,'square')}
+      else if(g.x<-3||g.x>W+3){const w=g.x<0?1:0;g.s[w]++;note1(0,.3,300,140,.2);if(g.s[w]>=5){g.won=w+1;SFX.tada[1]()}Object.assign(g,{x:64,y:32,vx:w?-44:44,vy:(Math.random()-.5)*50,wait:1})}},
+    draw(c,g){if(g.won){put(c,g.won===1?'LEFT':'RIGHT',64,22,22,'center');put(c,'WINS!',64,46,18,'center');return}
+      for(let y=2;y<H;y+=8)c.fillRect(63,y,2,4);put(c,g.s[0],50,9,14,'center');put(c,g.s[1],78,9,14,'center');rr(c,2,g.p[0]-9,4,18,2);rr(c,W-6,g.p[1]-9,4,18,2);c.beginPath();c.arc(g.x,g.y,2.5,0,TAU);c.fill()}}
+};
+const armsUp=p=>[(1500-p[0])/330*(flip[0]?-1:1),(p[1]-1500)/330*(flip[1]?-1:1)].map(v=>clamp(v,-1,1));
+function gotArms(p){if(real)pulled+=[0,1].reduce((s,i)=>{const d=Math.abs(p[i]-real[i]);return s+(d>6?d:0)},0);real=p}
+function playGame(id){audio();pauseSong();stopShow();gameId=id;game=GAMES[id].make();real=null;pulled=0;document.activeElement?.blur();gameUI()}
+function stopGame(){if(!game)return;game=null;gameId='';gameUI()}
+function gameUI(){$('gamelist').replaceChildren(...Object.entries(GAMES).map(([id,G])=>{const d=document.createElement('div');d.className='game';const c=screenCanvas(),x=c.getContext('2d',{willReadFrequently:true});
+    x.fillStyle=x.strokeStyle='#fff';G.draw(x,{...G.make(),gap:.25,h:12,step:3,intro:0,s:[2,3]});paintBits(c,pack(c),[115,230,255]);
+    const n=document.createElement('b'),p=document.createElement('p'),b=document.createElement('button');n.textContent=G.name;p.textContent=G.about+(id==='climb'&&best.climb?` Best: ${best.climb} m.`:'');b.className=gameId===id?'plain':'main';b.textContent=gameId===id?'Stop':'Play';b.onclick=()=>gameId===id?stopGame():playGame(id);d.append(c,n,p,b);return d}));
+  $('gamehelp').textContent=game?GAMES[gameId].keys+' Press Return to start again.':''}
+addEventListener('keydown',e=>{if(!game||e.target.matches?.('input'))return;const k=e.key;if(k==='Enter'){e.preventDefault();return playGame(gameId)}if([' ','ArrowUp','ArrowDown','w','s'].includes(k)){e.preventDefault();if(k===' '&&!e.repeat)pulled+=120;keys[k]=true}});
+addEventListener('keyup',e=>{delete keys[e.key]});
+function gameTick(dt){
+  const live=connected&&!!real,inp={pull:pulled,live,arms:live?armsUp(real):[0,0],push:[(keys.s?1:0)-(keys.w?1:0),(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0)]};pulled=0;
+  GAMES[gameId].run(game,dt,inp);const c=face.getContext('2d',{willReadFrequently:true});c.setTransform(1,0,0,1,0,0);c.fillStyle='#000';c.fillRect(0,0,W,H);c.fillStyle=c.strokeStyle='#fff';GAMES[gameId].draw(c,game);
+  pose=live?[...armsUp(real),0,0]:pose.map(v=>v*.8)}
+
 /* ---------- Main loop ---------- */
 let seeking=false,last=performance.now(),sentFB='',sentPos='';
 function tick(){
@@ -391,12 +463,12 @@ function tick(){
   if(showing&&now>showAt&&moods.length){pickMood((active+1)%moods.length);showAt=now+6000}
   phase+=dt*cur.speed;
   const music=!!song.node,grooving=music&&sound.dance;
-  if(music&&sound.bars)drawBars(face);else drawFace(face,cur,now/1000);
+  if(game)gameTick(dt);else if(music&&sound.bars)drawBars(face);else drawFace(face,cur,now/1000);
   if(music&&!seeking)$('seek').value=songTime()/song.buffer.duration;
   const fb=pack(face);paintBits(glow,fb,[115,230,255]);
   const motor=music&&sound.motor;
   if(motor){arm.used+=dt;if(arm.used>90){arm.used=0;pauseSong();toast('Resting the motors. Press Play again in half a minute.')}}else arm.used=Math.max(0,arm.used-dt*3);
-  if(motor)pose=motorStep(dt);else{arm.p=0;
+  if(game);else if(motor)pose=motorStep(dt);else{arm.p=0;
   const want=grooving?danceNow():MOVES[cur.move][1](phase,cur),amp=!grooving&&cur.move==='pose'?1:cur.big;
   pose=pose.map((v,i)=>{const g=clamp(want[i]*amp,-1,1);return v+clamp(g-v,-6*dt,6*dt)})}
   drawRobot(pose);
@@ -404,7 +476,7 @@ function tick(){
     // The arm on the left is motor 1. Its servo is mirrored, so up is the lower number.
     const pos=[1500-330*pose[0]*(flip[0]?-1:1),1500+330*pose[1]*(flip[1]?-1:1),1500+140*pose[2],1500+190*pose[3]].map(Math.round);
     const f=b64(rotate(fb)),q=pos.join();
-    if(f!==sentFB||q!==sentPos){send({t:'frame',fb:f,pos,tune:motor});sentFB=f;sentPos=q}
+    if(game||f!==sentFB||q!==sentPos){send({t:'frame',fb:f,pos,mode:game?'game':motor?'tune':'pose'});sentFB=f;sentPos=q}
   }
 }
 setInterval(tick,40);
@@ -422,7 +494,7 @@ picker('mouth',MOUTHS,k=>({...base(),mouth:k,size:.8}));
 picker('extra',EXTRAS,k=>({...base(),extra:k,size:.7}));
 picker('move',MOVES);picker('sfx',SFX);
 for(const b of $('sfx').children)b.onclick=()=>{edit({sound:b.dataset.k});SFX[b.dataset.k][1]()};
-function edit(o){Object.assign(cur,o);active=-1;stopShow();sync()}
+function edit(o){stopGame();Object.assign(cur,o);active=-1;stopShow();sync()}
 function sync(){
   for(const id of['eyes','mouth','extra','move'])for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.k===cur[id]&&(id==='move'||cur.kind==='face'));
   for(const b of $('sfx').children)b.setAttribute('aria-pressed',b.dataset.k===cur.sound);
@@ -440,7 +512,7 @@ $('text').oninput=e=>edit({text:e.target.value,kind:'words'});
 document.querySelectorAll('[data-pose]').forEach(e=>e.oninput=()=>{const p=[...cur.pose];p[e.dataset.pose]=+e.value;edit({pose:p})});
 [0,1].forEach(i=>$('flip'+i).onchange=e=>{flip[i]=e.target.checked;store()});
 function openTab(t){tab=t;document.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));
-  for(const x of['face','draw','words','move','sound'])$('p-'+x).hidden=x!==t}
+  for(const x of['face','draw','words','move','sound','games'])$('p-'+x).hidden=x!==t}
 document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{openTab(b.dataset.tab);
   if(tab==='words'&&cur.kind!=='words')edit({kind:'words'});
   if(tab==='face'&&cur.kind!=='face')edit({kind:'face'});
@@ -472,7 +544,7 @@ $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
   catch{toast("That picture couldn't be opened. Try a PNG or JPEG.")}};
 
 /* Moods */
-function store(){send({t:'save',json:JSON.stringify({moods,flip,sound,songs:songs.filter(s=>s.path)})})}
+function store(){send({t:'save',json:JSON.stringify({moods,flip,sound,best,songs:songs.filter(s=>s.path)})})}
 function renderMoods(){$('moods').replaceChildren(...moods.map((m,i)=>{
   const d=document.createElement('div');d.className='mood';const b=document.createElement('button');b.className='pick';
   const s=document.createElement('span');s.textContent=m.name;b.append(thumb(m),s);b.onclick=()=>{stopShow();pickMood(i)};
@@ -480,13 +552,13 @@ function renderMoods(){$('moods').replaceChildren(...moods.map((m,i)=>{
   x.onclick=()=>{moods.splice(i,1);if(active===i)active=-1;else if(active>i)active--;if(!moods.length)stopShow();renderMoods();store();
     toast(`Deleted ${m.name}`,()=>{moods.splice(i,0,m);active=-1;renderMoods();store()})};
   d.append(b,x);return d}));sync()}
-function pickMood(i,quiet){if(!moods[i])return;cur=structuredClone(moods[i]);active=i;sync();if(tab!=='move'&&tab!=='sound')openTab(cur.kind);if(!quiet)(SFX[cur.sound]||SFX.none)[1]();$('moods').children[i]?.scrollIntoView({block:'nearest',inline:'nearest'})}
+function pickMood(i,quiet){if(!moods[i])return;stopGame();cur=structuredClone(moods[i]);active=i;sync();if(!['move','sound','games'].includes(tab))openTab(cur.kind);if(!quiet)(SFX[cur.sound]||SFX.none)[1]();$('moods').children[i]?.scrollIntoView({block:'nearest',inline:'nearest'})}
 $('saveform').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim()||`Mood ${moods.length+1}`;
   moods.push({...structuredClone(cur),name});active=moods.length-1;$('name').value='';renderMoods();store();$('moods').lastChild.scrollIntoView();toast(`Saved ${name}`)};
 function stopShow(){showing=false;$('show').textContent='Play all moods'}
 $('show').onclick=()=>{if(showing)return stopShow();if(!moods.length)return toast('Save a mood first');showing=true;$('show').textContent='Stop';showAt=0};
 $('surprise').onclick=()=>{const any=o=>{const k=Object.keys(o).filter(x=>x!=='pose');return k[Math.random()*k.length|0]};
-  edit({kind:'face',eyes:any(EYES),mouth:any(MOUTHS),extra:any(EXTRAS),move:any(MOVES),size:.8+Math.random()*.4,gap:26+Math.random()*8|0,speed:.7+Math.random()*.7});if(tab!=='move'&&tab!=='sound')openTab('face')};
+  edit({kind:'face',eyes:any(EYES),mouth:any(MOUTHS),extra:any(EXTRAS),move:any(MOVES),size:.8+Math.random()*.4,gap:26+Math.random()*8|0,speed:.7+Math.random()*.7});if(!['move','sound','games'].includes(tab))openTab('face')};
 
 $('addsong').onclick=()=>{audio();mac?send({t:'addSongs'}):$('songfile').click()};
 $('songfile').onchange=e=>{addSongs([...e.target.files].map(f=>({name:f.name.replace(/\.[^.]+$/,''),file:f})));e.target.value=''};
@@ -533,11 +605,12 @@ function usb(){$('connect').textContent=connected?'Disconnect':'Connect Eilik';$
 function join(path){note('');trying=true;usb();send({t:'connect',path})}
 $('connect').onclick=()=>{if(connected)return send({t:'disconnect'});if(!mac)return note('Open the Eilik Playroom app to connect.');waiting=true;send({t:'scan'})};
 function fromMac(m){
-  if(m.t==='load'){try{const s=JSON.parse(m.json);if(Array.isArray(s.moods))moods=s.moods.map(x=>{const y={...base(),...x};if(!MOVES[y.move])y.move='still';return y});if(Array.isArray(s.flip))flip=s.flip;Object.assign(sound,s.sound);if(Array.isArray(s.songs))songs=s.songs}catch{}
-    soundUI();
+  if(m.t==='load'){try{const s=JSON.parse(m.json);if(Array.isArray(s.moods))moods=s.moods.map(x=>{const y={...base(),...x};if(!MOVES[y.move])y.move='still';return y});if(Array.isArray(s.flip))flip=s.flip;Object.assign(sound,s.sound);Object.assign(best,s.best);if(Array.isArray(s.songs))songs=s.songs}catch{}
+    soundUI();gameUI();
     active=-1;renderMoods();if(moods.length)pickMood(0,true)}
   if(m.t==='speaker'){Object.assign(speaker,m,{text:'',part:0});spkUI()}
   if(m.t==='speakerProgress'&&speaker.busy){speaker.text=m.text;speaker.part=m.part;spkUI()}
+  if(m.t==='arms'&&game)gotArms(m.pos);
   if(m.t==='songs')addSongs(m.songs);
   if(m.t==='songData')gotSong(m.id,m.data?Uint8Array.from(atob(m.data),c=>c.charCodeAt(0)).buffer:null,m.error);
   if(m.t==='ports'){ports=m.ports;if(waiting){waiting=false;
@@ -547,7 +620,7 @@ function fromMac(m){
   if(m.t==='state'){trying=false;connected=m.state==='on';sentFB=sentPos='';usb();note(m.message)}
   if(m.t==='toast')toast(m.message)}
 window.fromMac=fromMac;
-openTab('face');tools();usb();renderMoods();soundUI();spkUI();send({t:'ready'});
+openTab('face');tools();usb();renderMoods();soundUI();spkUI();gameUI();send({t:'ready'});
 </script>
 </body>
 </html>

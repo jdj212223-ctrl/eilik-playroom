@@ -34,6 +34,9 @@ let limits: [ClosedRange<Int>] = [1150...1850, 1150...1850, 1350...1650, 1300...
 let maxStep = 260            // per motor packet
 let motorInterval = 0.1      // seconds between motor packets
 
+/// pose: move to the given positions. tune: small quick arm steps. game: the arms follow the player's hands.
+enum MotorMode: String { case pose, tune, game }
+
 struct LinkError: Error { let text: String; init(_ t: String) { text = t } }
 
 // MARK: - Serial link
@@ -41,7 +44,7 @@ struct LinkError: Error { let text: String; init(_ t: String) { text = t } }
 final class Link {
     private let queue = DispatchQueue(label: "eilik.serial")
     private let lock = NSLock()
-    private var pending: (fb: [UInt8], pos: [Int], tune: Bool)?
+    private var pending: (fb: [UInt8], pos: [Int], mode: MotorMode)?
     private var draining = false
     // Everything below is touched only on `queue`.
     private var fd: Int32 = -1
@@ -56,6 +59,8 @@ final class Link {
     var tuneLimit = 90.0, tuneRest = 30.0
     private var tuneUsed = 0.0, restUntil = 0.0
 
+    /// Where the motors really are, reported while a game is on.
+    var onArms: (([Int]) -> Void)?
     var onState: ((_ state: String, _ message: String) -> Void)?
 
     func connect(_ path: String) {
@@ -79,10 +84,10 @@ final class Link {
     }
 
     /// Keeps only the newest frame, so a slow robot never builds up a backlog.
-    func submit(fb: [UInt8], pos: [Int], tune: Bool = false) {
+    func submit(fb: [UInt8], pos: [Int], mode: MotorMode = .pose) {
         guard fb.count == 1024, pos.count == 4 else { return }
         lock.lock()
-        pending = (fb, pos, tune)
+        pending = (fb, pos, mode)
         let start = !draining
         draining = true
         lock.unlock()
@@ -102,7 +107,7 @@ final class Link {
                 if next.fb != lastFB {
                     if try request(.writeDisplay, next.fb) != nil { lastFB = next.fb }
                 }
-                try moveMotors(toward: next.pos, tune: next.tune)
+                if next.mode == .game { try followHands() } else { try moveMotors(toward: next.pos, tune: next.mode == .tune) }
             } catch {
                 closePort()
                 onState?("off", (error as? LinkError)?.text ?? "Eilik was unplugged.")
@@ -133,6 +138,39 @@ final class Link {
         for i in 0..<4 { data += [UInt8(i + 1), UInt8(next[i] & 255), UInt8(next[i] >> 8)] }
         lastMotor = now
         if try request(.writeServos, data) != nil { current = next }
+    }
+
+    private func readMotors() throws -> [Int]? {
+        guard let r = try request(.readServos), r.count >= 13 else { return nil }
+        // payload: count, then (id, low, high) for each motor
+        var read = [0, 0, 0, 0]
+        for i in 0..<4 {
+            let id = Int(r[1 + i * 3])
+            if (1...4).contains(id) { read[id - 1] = Int(r[2 + i * 3]) | Int(r[3 + i * 3]) << 8 }
+        }
+        return read
+    }
+
+    /// There is no known command that switches the motors off. Instead, an arm that is pushed away from its
+    /// target gets its new place as the target, so it gives way. The body and head stay as they are.
+    private func followHands() throws {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard motorsOK, now - lastMotor >= 0.035 else { return }
+        lastMotor = now
+        guard let read = try readMotors() else { return }
+        guard read.allSatisfy({ $0 > 0 }) else {
+            motorsOK = false
+            onState?("on", "Eilik's motors stopped answering. Switch Eilik off and on with its power switch, then reconnect.")
+            return
+        }
+        onArms?(read)
+        var data: [UInt8] = []
+        for i in 0..<2 where abs(read[i] - current[i]) > 25 {      // resting arms wander by about 15
+            current[i] = read[i]
+            // Past the limit the hand is on its own: nothing pushes back.
+            if limits[i].contains(read[i]) { data += [UInt8(i + 1), UInt8(read[i] & 255), UInt8(read[i] >> 8)] }
+        }
+        if !data.isEmpty { _ = try request(.writeServos, [UInt8(data.count / 3)] + data) }
     }
 
     private func goHome() {
@@ -167,13 +205,7 @@ final class Link {
             throw LinkError("That USB device didn't answer like Eilik. Is Eilik switched on?")
         }
         motorsOK = false
-        if let r = try request(.readServos), r.count >= 13 {
-            // payload: count, then (id, low, high) for each motor
-            var read = [0, 0, 0, 0]
-            for i in 0..<4 {
-                let id = Int(r[1 + i * 3])
-                if (1...4).contains(id) { read[id - 1] = Int(r[2 + i * 3]) | Int(r[3 + i * 3]) << 8 }
-            }
+        if let read = try readMotors() {
             motorsOK = read.allSatisfy { $0 > 0 }
             if motorsOK { current = read }
         }
@@ -297,6 +329,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
                 self.tell(["t": "state", "state": state, "message": message])
             }
         }
+        link.onArms = { [weak self] p in DispatchQueue.main.async { self?.tell(["t": "arms", "pos": p]) } }
         let page = Bundle.main.resourceURL!.appendingPathComponent("web/index.html")
         web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
     }
@@ -336,7 +369,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
         case "speaker": speakerAction(b)
         case "disconnect": link.disconnect()
         case "frame":
-            if let s = b["fb"] as? String, let d = Data(base64Encoded: s), let p = b["pos"] as? [Int] { link.submit(fb: [UInt8](d), pos: p, tune: b["tune"] as? Bool ?? false) }
+            if let s = b["fb"] as? String, let d = Data(base64Encoded: s), let p = b["pos"] as? [Int] { link.submit(fb: [UInt8](d), pos: p, mode: MotorMode(rawValue: b["mode"] as? String ?? "") ?? .pose) }
         case "save":
             guard let j = b["json"] as? String else { return }
             do {
@@ -507,6 +540,16 @@ if args.count == 3, args[1] == "--selftest" {
     exit(0)
 }
 
+if args.count == 3, args[1] == "--gametest" {
+    let link = Link()
+    var reports = 0
+    link.onArms = { _ in reports += 1 }
+    link.connect(args[2])
+    for i in 0..<120 { link.submit(fb: [UInt8](repeating: UInt8(i), count: 1024), pos: [5000, 0, 5000, 0], mode: .game); usleep(40_000) }
+    link.disconnect(wait: true)
+    print("reports \(reports)")
+    exit(0)
+}
 if args.count == 3, args[1] == "--tunetest" {
     let link = Link()
     link.tuneLimit = 2; link.tuneRest = 1.5
@@ -515,7 +558,7 @@ if args.count == 3, args[1] == "--tunetest" {
     for i in 0..<300 {
         // Asks for far bigger steps than allowed, at 100 a second.
         let up = i % 40 < 20
-        link.submit(fb: [UInt8](repeating: UInt8(i / 10), count: 1024), pos: [up ? 5000 : 0, up ? 0 : 5000, 1500, 1500], tune: true)
+        link.submit(fb: [UInt8](repeating: UInt8(i / 10), count: 1024), pos: [up ? 5000 : 0, up ? 0 : 5000, 1500, 1500], mode: .tune)
         usleep(15_000)
     }
     link.disconnect(wait: true)
