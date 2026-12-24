@@ -41,7 +41,7 @@ struct LinkError: Error { let text: String; init(_ t: String) { text = t } }
 final class Link {
     private let queue = DispatchQueue(label: "eilik.serial")
     private let lock = NSLock()
-    private var pending: (fb: [UInt8], pos: [Int])?
+    private var pending: (fb: [UInt8], pos: [Int], tune: Bool)?
     private var draining = false
     // Everything below is touched only on `queue`.
     private var fd: Int32 = -1
@@ -51,6 +51,10 @@ final class Link {
     private var motorsOK = false
     private var lastMotor = 0.0
     private var misses = 0
+    // Motor music sends small arm steps often. After `tuneLimit` seconds of it the motors get a rest,
+    // whatever the page asks for.
+    var tuneLimit = 90.0, tuneRest = 30.0
+    private var tuneUsed = 0.0, restUntil = 0.0
 
     var onState: ((_ state: String, _ message: String) -> Void)?
 
@@ -75,10 +79,10 @@ final class Link {
     }
 
     /// Keeps only the newest frame, so a slow robot never builds up a backlog.
-    func submit(fb: [UInt8], pos: [Int]) {
+    func submit(fb: [UInt8], pos: [Int], tune: Bool = false) {
         guard fb.count == 1024, pos.count == 4 else { return }
         lock.lock()
-        pending = (fb, pos)
+        pending = (fb, pos, tune)
         let start = !draining
         draining = true
         lock.unlock()
@@ -98,7 +102,7 @@ final class Link {
                 if next.fb != lastFB {
                     if try request(.writeDisplay, next.fb) != nil { lastFB = next.fb }
                 }
-                try moveMotors(toward: next.pos)
+                try moveMotors(toward: next.pos, tune: next.tune)
             } catch {
                 closePort()
                 onState?("off", (error as? LinkError)?.text ?? "Eilik was unplugged.")
@@ -106,9 +110,18 @@ final class Link {
         }
     }
 
-    private func moveMotors(toward target: [Int]) throws {
+    private func moveMotors(toward target: [Int], tune: Bool = false) throws {
         let now = ProcessInfo.processInfo.systemUptime
-        guard motorsOK, now - lastMotor >= motorInterval else { return }
+        var interval = motorInterval, maxStep = maxStep
+        if tune {
+            if tuneUsed >= tuneLimit { tuneUsed = 0; restUntil = now + tuneRest }
+            if now < restUntil { return }
+            interval = 0.035; maxStep = 120
+        }
+        guard motorsOK, now - lastMotor >= interval else { return }
+        // Moving time adds up; time spent still takes it away again.
+        let gap = now - lastMotor
+        if tune && gap < 0.5 { tuneUsed += gap } else { tuneUsed = max(0, tuneUsed - gap) }
         var next = current
         for i in 0..<4 {
             let goal = min(max(target[i], limits[i].lowerBound), limits[i].upperBound)
@@ -323,7 +336,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
         case "speaker": speakerAction(b)
         case "disconnect": link.disconnect()
         case "frame":
-            if let s = b["fb"] as? String, let d = Data(base64Encoded: s), let p = b["pos"] as? [Int] { link.submit(fb: [UInt8](d), pos: p) }
+            if let s = b["fb"] as? String, let d = Data(base64Encoded: s), let p = b["pos"] as? [Int] { link.submit(fb: [UInt8](d), pos: p, tune: b["tune"] as? Bool ?? false) }
         case "save":
             guard let j = b["json"] as? String else { return }
             do {
@@ -494,6 +507,20 @@ if args.count == 3, args[1] == "--selftest" {
     exit(0)
 }
 
+if args.count == 3, args[1] == "--tunetest" {
+    let link = Link()
+    link.tuneLimit = 2; link.tuneRest = 1.5
+    link.onState = { print("state \($0) \($1)"); fflush(stdout) }
+    link.connect(args[2])
+    for i in 0..<300 {
+        // Asks for far bigger steps than allowed, at 100 a second.
+        let up = i % 40 < 20
+        link.submit(fb: [UInt8](repeating: UInt8(i / 10), count: 1024), pos: [up ? 5000 : 0, up ? 0 : 5000, 1500, 1500], tune: true)
+        usleep(15_000)
+    }
+    link.disconnect(wait: true)
+    exit(0)
+}
 if args.count == 3, args[1] == "--speakertest" {
     // Pretend Eilik only: a real robot's port is never a /dev/ttys path.
     guard args[2].hasPrefix("/dev/ttys") else { print("pretend Eilik only"); exit(2) }

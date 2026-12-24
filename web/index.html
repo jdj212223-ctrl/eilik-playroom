@@ -128,6 +128,8 @@ p{margin:8px 0;color:var(--soft)}
     </div>
     <label class="row">Volume<input type="range" id="volume" min="0" max="1" step="0.02"></label>
     <label class="check"><input type="checkbox" id="dance">Dance to the beat</label>
+    <label class="check"><input type="checkbox" id="motor">Play the tune with Eilik's motors</label>
+    <p id="motornote">The Mac goes quiet and Eilik's arms whir the tune: faster for high notes, slower for low ones. Simple melodies work best. It stops after 90 seconds so the motors can rest.</p>
     <label class="check"><input type="checkbox" id="bars">Show sound bars on the face</label>
     <h2>Sound for this mood</h2>
     <div class="grid" id="sfx"></div>
@@ -280,11 +282,11 @@ function drawRobot(p){
 
 /* ---------- Sound ---------- */
 let ac,gain,meter,songs=[],loadId=0;
-const sound={volume:.7,dance:true,bars:false};
+const sound={volume:.7,dance:true,bars:false,motor:false};let band;   // band: the music alone, so motor music can mute it
 const song={i:-1,buffer:null,node:null,from:0,started:0,beats:[],loud:null,bpm:0};
 function audio(){
-  if(!ac){ac=new AudioContext();gain=ac.createGain();meter=ac.createAnalyser();meter.fftSize=512;meter.smoothingTimeConstant=.7;gain.connect(ac.destination)}
-  gain.gain.value=sound.volume;if(ac.state!=='running')ac.resume();return ac}
+  if(!ac){ac=new AudioContext();gain=ac.createGain();meter=ac.createAnalyser();meter.fftSize=512;meter.smoothingTimeConstant=.7;gain.connect(ac.destination);band=ac.createGain();band.connect(gain)}
+  gain.gain.value=sound.volume;band.gain.value=sound.motor?0:1;if(ac.state!=='running')ac.resume();return ac}
 /* A note: start time, length, pitch from → to, loudness, wave shape */
 const note1=(t,len,a,b,vol=.2,type='sine')=>{const c=audio(),o=c.createOscillator(),g=c.createGain(),T=c.currentTime+.02+t;
   o.type=type;o.frequency.setValueAtTime(a,T);o.frequency.exponentialRampToValueAtTime(b,T+len);
@@ -303,6 +305,32 @@ const SFX={
   snore:['Snore',()=>{note1(0,.9,75,115,.2,'triangle');note1(1.1,.8,420,240,.05)}],
   boing:['Boing',()=>{note1(0,.12,180,520,.2);note1(.12,.35,520,160,.2)}]
 };
+/* ---------- Motor music ----------
+   A motor's whir rises with its speed, so speed = 900 x 2^(semitones/12) keeps the steps between notes.
+   findTune gives one note (semitones above A1, or -1 for quiet) every 40 ms. */
+const HOP=.04,TUNE_SPAN=19,TUNE_BASE=900;
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+  for(let L=2;L<=n;L<<=1){const a=-TAU/L,wr=Math.cos(a),wi=Math.sin(a),h=L>>1;for(let i=0;i<n;i+=L){let cr=1,ci=0;for(let k=0;k<h;k++){const p=i+k,q=p+h,xr=re[q]*cr-im[q]*ci,xi=re[q]*ci+im[q]*cr;re[q]=re[p]-xr;im[q]=im[p]-xi;re[p]+=xr;im[p]+=xi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}}
+async function findTune(buf){
+  const R=11025,N=2048,o=new OfflineAudioContext(1,Math.ceil(buf.duration*R),R),s=o.createBufferSource();s.buffer=buf;s.connect(o.destination);s.start();
+  const d=(await o.startRendering()).getChannelData(0),count=Math.floor(buf.duration/HOP),raw=new Int16Array(count).fill(-1),power=new Float32Array(count),win=Float32Array.from({length:N},(_,i)=>.5-.5*Math.cos(TAU*i/N)),re=new Float32Array(N),im=new Float32Array(N),mag=new Float32Array(N/2);
+  const at=f=>{const x=f*N/R,i=Math.floor(x);return i+1<N/2?Math.max(mag[i],mag[i+1]):0};
+  for(let f=0;f<count;f++){if(f%400===399)await new Promise(r=>setTimeout(r));
+    const c=Math.floor(f*HOP*R)-N/2;let e=0;for(let i=0;i<N;i++){const v=d[c+i]||0;re[i]=v*win[i];im[i]=0;e+=v*v}
+    power[f]=Math.sqrt(e/N);fft(re,im);for(let i=0;i<N/2;i++)mag[i]=Math.sqrt(Math.hypot(re[i],im[i]));
+    let best=0;for(let m=24;m<=63;m++){const h=55*2**(m/12),v=at(h)+.5*at(2*h)+.33*at(3*h)+.2*at(4*h)-.5*at(h/2);if(v>best){best=v;raw[f]=m}}}   // 220 Hz to 2 kHz
+  const top=power.reduce((a,b)=>Math.max(a,b),1e-6),tune=new Int16Array(count);
+  for(let f=0;f<count;f++){if(power[f]<top*.06){tune[f]=-1;continue}const w=[...raw.subarray(Math.max(0,f-2),f+3)].sort((a,b)=>a-b);tune[f]=w[w.length>>1]}
+  const seen=[...tune].filter(v=>v>=0).sort((a,b)=>a-b),low=seen[Math.floor(seen.length*.02)]||24;
+  return tune.map(v=>v<0?-1:v<low?low+((v-low)%12+12)%12-low:v-low>TUNE_SPAN?(v-low)%12:v-low)}   // fold far notes by octaves
+const tuneSpeed=n=>n<0?0:TUNE_BASE*2**(n/12);   // position units per second, 900 to 2700
+const arm={p:0,dir:1,note:-1,used:0};
+function motorStep(dt){   // both arms sweep together and turn round at the ends, or on a new note past halfway
+  const n=song.tune?.[Math.floor(songTime()/HOP)]??-1,step=Math.min(tuneSpeed(n)*Math.min(dt,.05),115);
+  if(n!==arm.note){if(n>=0&&arm.p*arm.dir>0)arm.dir*=-1;arm.note=n}
+  if(Math.abs(arm.p+arm.dir*step)>300)arm.dir*=-1;
+  arm.p+=arm.dir*step;return[arm.p/330,arm.p/330,0,0]}
+
 /* Finds the beats of a whole song: measure bass and overall attacks, find the tempo, then follow it through the song. */
 async function analyse(buf){
   const HZ=100,rate=11025,off=new OfflineAudioContext(1,Math.ceil(buf.duration*rate),rate),src=off.createBufferSource(),low=off.createBiquadFilter(),mix=off.createChannelMerger(1);
@@ -337,7 +365,7 @@ function drawBars(canvas){const c=canvas.getContext('2d'),f=new Uint8Array(meter
   for(let i=0;i<12;i++){const a=Math.floor(1.45**i),b=Math.max(a+1,Math.floor(1.45**(i+1)));let s=0;for(let j=a;j<b;j++)s=Math.max(s,f[j]||0);
     const h=Math.max(3,(s/255)**1.6*58);c.fillRect(5+i*10,H-3-h,7,h)}}
 function halt(){if(song.node){const n=song.node;song.node=null;n.onended=null;n.stop();n.disconnect()}}
-function start(at){halt();audio();const n=ac.createBufferSource();n.buffer=song.buffer;n.connect(gain);n.connect(meter);
+function start(at){halt();audio();const n=ac.createBufferSource();n.buffer=song.buffer;n.connect(band);n.connect(meter);
   song.from=clamp(at,0,Math.max(0,song.buffer.duration-.05));song.started=ac.currentTime;song.node=n;n.onended=()=>{song.node=null;song.from=0;nextSong()};n.start(0,song.from);songUI()}
 function pauseSong(){song.from=songTime();halt();songUI()}
 function playSong(i){if(!songs[i])return;audio();halt();song.i=i;song.buffer=null;song.from=0;song.bpm=0;const id=++loadId;songUI();
@@ -346,7 +374,7 @@ async function gotSong(id,bytes,error){
   if(id!==loadId)return;
   try{if(error)throw error;const b=await ac.decodeAudioData(bytes).catch(()=>{throw"That song can't be opened. Protected Apple Music and Spotify songs don't work."});
     if(b.duration>1800)throw'That song is too long. Try one under 30 minutes.';
-    const a=await analyse(b);if(id!==loadId)return;Object.assign(song,{buffer:b,...a});start(0);speaker.from=0;spkUI()}
+    const a=await analyse(b),tune=await findTune(b);if(id!==loadId)return;Object.assign(song,{buffer:b,tune,...a});start(0);speaker.from=0;spkUI()}
   catch(e){if(id!==loadId)return;song.i=-1;songUI();toast(typeof e==='string'?e:"That song can't be opened.")}}
 function nextSong(){if(songs.length)playSong((song.i+1)%songs.length);else songUI()}
 function songUI(){
@@ -366,14 +394,17 @@ function tick(){
   if(music&&sound.bars)drawBars(face);else drawFace(face,cur,now/1000);
   if(music&&!seeking)$('seek').value=songTime()/song.buffer.duration;
   const fb=pack(face);paintBits(glow,fb,[115,230,255]);
+  const motor=music&&sound.motor;
+  if(motor){arm.used+=dt;if(arm.used>90){arm.used=0;pauseSong();toast('Resting the motors. Press Play again in half a minute.')}}else arm.used=Math.max(0,arm.used-dt*3);
+  if(motor)pose=motorStep(dt);else{arm.p=0;
   const want=grooving?danceNow():MOVES[cur.move][1](phase,cur),amp=!grooving&&cur.move==='pose'?1:cur.big;
-  pose=pose.map((v,i)=>{const g=clamp(want[i]*amp,-1,1);return v+clamp(g-v,-6*dt,6*dt)});
+  pose=pose.map((v,i)=>{const g=clamp(want[i]*amp,-1,1);return v+clamp(g-v,-6*dt,6*dt)})}
   drawRobot(pose);
   if(connected){
     // The arm on the left is motor 1. Its servo is mirrored, so up is the lower number.
     const pos=[1500-330*pose[0]*(flip[0]?-1:1),1500+330*pose[1]*(flip[1]?-1:1),1500+140*pose[2],1500+190*pose[3]].map(Math.round);
     const f=b64(rotate(fb)),q=pos.join();
-    if(f!==sentFB||q!==sentPos){send({t:'frame',fb:f,pos});sentFB=f;sentPos=q}
+    if(f!==sentFB||q!==sentPos){send({t:'frame',fb:f,pos,tune:motor});sentFB=f;sentPos=q}
   }
 }
 setInterval(tick,40);
@@ -463,8 +494,8 @@ $('play').onclick=()=>{if(song.node)pauseSong();else if(song.buffer)start(song.f
 $('next').onclick=nextSong;
 $('seek').oninput=()=>{seeking=true};$('seek').onchange=e=>{seeking=false;if(!song.buffer)return;const t=e.target.value*song.buffer.duration;if(song.node)start(t);else song.from=t};
 $('volume').oninput=e=>{sound.volume=+e.target.value;if(gain)gain.gain.value=sound.volume};$('volume').onchange=store;
-for(const id of['dance','bars'])$(id).onchange=e=>{sound[id]=e.target.checked;store()};
-function soundUI(){$('volume').value=sound.volume;$('dance').checked=sound.dance;$('bars').checked=sound.bars;songUI()}
+for(const id of['dance','bars','motor'])$(id).onchange=e=>{sound[id]=e.target.checked;if(band)band.gain.value=sound.motor?0:1;soundUI();store()};
+function soundUI(){$('volume').value=sound.volume;$('dance').checked=sound.dance;$('bars').checked=sound.bars;$('motor').checked=sound.motor;$('motornote').hidden=!sound.motor;$('dance').disabled=sound.motor;songUI()}
 
 let toastTimer;function toast(msg,undo){const t=$('toast');t.replaceChildren(msg);
   if(undo){const b=document.createElement('button');b.textContent='Undo';b.onclick=()=>{undo();t.hidden=true};t.append(b)}

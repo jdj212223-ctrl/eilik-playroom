@@ -23,7 +23,8 @@ python3 -B test/fake_eilik.py "$BIN" & A=$!
 python3 -B test/fake_speaker.py "$BIN" normal "wrong robot" "bad card" & B=$!
 python3 -B test/fake_speaker.py "$BIN" stuck "no confirm" & C=$!
 python3 -B test/fake_speaker.py "$BIN" "old boot" "old firmware" "no boot version" & D=$!
-OK=1; for p in $A $B $C $D; do wait $p || OK=0; done
+node test/tune_test.js & E=$!
+OK=1; for p in $A $B $C $D $E; do wait $p || OK=0; done
 [ $OK = 1 ] || { echo "Tests failed. Nothing was released."; exit 1; }
 
 ZIP="$WORK/Eilik-Playroom-$V.zip"

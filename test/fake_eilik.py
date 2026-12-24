@@ -22,7 +22,9 @@ assert frame(0xA2, [1]) == bytes.fromhex("AAAAAA0500A20157")
 def run(app, mode):
     master, slave = pty.openpty()
     tty.setraw(master); tty.setraw(slave)
-    p = subprocess.Popen([app, "--selftest", os.ttyname(slave)], stdout=subprocess.PIPE, text=True)
+    tune = mode == "motor music"
+    gap, step, gaps = (0.03, 120, []) if tune else (0.08, 260, [])
+    p = subprocess.Popen([app, "--tunetest" if tune else "--selftest", os.ttyname(slave)], stdout=subprocess.PIPE, text=True)
     pos = {i: 0 if mode == "wedged" else 1500 for i in LIMITS}
     seen, errors, buf, last_motor, last = {}, [], b"", 0, None
     while p.poll() is None:
@@ -45,12 +47,13 @@ def run(app, mode):
             if cmd == 0xA4 and len(data) != 1024: errors.append("bad display size")
             if cmd == 0xA2:
                 now = time.monotonic()
-                if now - last_motor < 0.08: errors.append("motor packets too fast")
+                if now - last_motor < gap: errors.append("motor packets too fast")
+                if last_motor: gaps.append(now - last_motor)
                 last_motor = now
                 for i in range(data[0]):
                     m, v = data[1 + i * 3], int.from_bytes(data[2 + i * 3:4 + i * 3], "little")
                     if not LIMITS[m][0] <= v <= LIMITS[m][1]: errors.append(f"motor {m} out of range: {v}")
-                    if abs(v - pos[m]) > 260: errors.append(f"motor {m} jumped {pos[m]} to {v}")
+                    if abs(v - pos[m]) > (260 if gaps and gaps[-1] > 0.08 else step): errors.append(f"motor {m} jumped {pos[m]} to {v}")
                     pos[m] = v
             if mode == "silent": continue
             # Overlap check: nothing may arrive while a command is still being handled.
@@ -62,6 +65,10 @@ def run(app, mode):
             os.write(master, r)
     out = p.stdout.read()
     print(f"[{mode}] commands:", {hex(k): v for k, v in seen.items()}, "| app said:", out.strip().replace("\n", " / "))
+    if tune:
+        if set(pos.values()) != {1500}: errors.append(f"did not return to centre: {pos}")
+        if seen.get(0xA2, 0) < 40: errors.append("too few motor steps")
+        if not any(g > 1.3 for g in gaps): errors.append("the motors never got a rest")
     if mode == "normal":
         if set(pos.values()) != {1500}: errors.append(f"did not return to centre: {pos}")
         if last != 0xA6: errors.append("did not hand the screen back")
@@ -73,6 +80,6 @@ def run(app, mode):
     return not errors
 
 
-ok = [run(sys.argv[1], m) for m in ("normal", "silent", "wedged")]
+ok = [run(sys.argv[1], m) for m in ("normal", "silent", "wedged", "motor music")]
 print("ALL PASS" if all(ok) else "FAILED")
 sys.exit(not all(ok))

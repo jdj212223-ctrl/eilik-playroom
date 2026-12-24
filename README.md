@@ -11,6 +11,7 @@ This is an unofficial fan project. It is not made, approved or supported by Ener
 - **Words:** show a message. Long ones scroll.
 - **Moves:** wave, dance, hug and more, or set your own pose.
 - **Sound:** play your own songs on the Mac while Eilik dances to the beat, and give each mood a sound effect.
+- **Motor music:** Eilik's arms whir the tune of a song, moving faster for high notes and slower for low ones. Simple melodies work best.
 - **Moods:** save a face, move and sound together, and play them all as a show.
 
 Everything above is live: it works while Eilik is plugged in and the app is open. Without a robot, the app still shows a preview.
@@ -60,6 +61,12 @@ python3 test/fake_eilik.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
 
 ```bash
 python3 test/fake_speaker.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
+```
+
+This one checks that motor music keeps the notes of a tune, and needs Node:
+
+```bash
+node test/tune_test.js
 ```
 
 ## Sound Finder
