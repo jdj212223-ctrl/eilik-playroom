@@ -36,7 +36,9 @@ def run(app, mode):
             if cmd not in (1, 2, 3, 0xA1): errors.append(f"FORBIDDEN command {cmd:#x}"); continue
             # Every step starts with a ping after a pause: that is when "someone used the power switch".
             if cmd == 1 and pause > 0.3 and mode != "stuck": update, asks = False, 0
-            if cmd == 1: r = frame(1, *(b"\x94\xda4424\x0e\0H090" + struct.pack("<III", model, 13, 3)), status, *bytes(9))
+            if cmd == 1:                  # like a real one: the boot version is 0 outside update mode
+                boot = 0 if not update or mode == "no boot version" else 1 if mode == "old boot" else 3
+                r = frame(1, *(b"\x94\xda4424\x0e\0H090" + struct.pack("<III", model, 5 if mode == "old firmware" else 13, boot)), status, *bytes(9))
             if cmd == 0xA1 and not update: r = frame(0xA1, 4, *b"".join(bytes([i, 0xDC, 5]) for i in (1, 2, 3, 4)))
             if cmd == 2:
                 if struct.unpack("<i", d[1:5])[0] != 13: errors.append("sent a different firmware version")
@@ -45,7 +47,9 @@ def run(app, mode):
             if cmd == 3:
                 if not update: errors.append("wrote outside update mode")
                 if d[0] == 1:
-                    t, size, name = d[1:8], struct.unpack("<I", d[8:12])[0], d[12:].decode()
+                    t = d[1:8]
+                    if mode == "old boot": size, name = len(ORIGINAL), d[8:].decode("latin1")
+                    else: size, name = struct.unpack("<I", d[8:12])[0], d[12:].decode("latin1")
                     if name != SONG: errors.append("touched another file " + name)
                     old = files.get(name)
                     same = old and old[0] == t and len(old[1]) == size
@@ -63,7 +67,7 @@ def run(app, mode):
     out = p.stdout.read().strip().split("\n")
     print(f"[{mode}] {cmds}"); [print("   ", l) for l in out]
     has = lambda t: any(t in l for l in out)
-    if mode == "normal":
+    if mode in ("normal", "old boot"):
         if out != [x + ": ok" for x in ("check", "awake", "put", "awake", "restore", "awake")]: errors.append("a step failed")
         if len(history) != 2: errors.append("expected two writes")
         else:
@@ -72,14 +76,16 @@ def run(app, mode):
             if any(mine[44 + 5 * 16164 * 4:]): errors.append("the gap after a short song isn't silent")
             if back != (b"\xe7\x07\x0b\x16\x11\x28\x2f", ORIGINAL): errors.append("restore isn't identical")
     if mode == "stuck" and not has("awake: Eilik is still in update mode"): errors.append("missed being stuck")
-    if mode in ("wrong robot", "bad card") and (set(cmds) - {"0x1", "0xa1"}): errors.append("did something to the wrong or unready robot")
+    if mode == "old firmware" and not has("check: Eilik has firmware 5"): errors.append("accepted old firmware")
+    if mode == "no boot version" and ("0x3" in cmds or not has("put: Eilik didn't report")): errors.append("wrote without knowing the boot version")
+    if mode in ("wrong robot", "bad card", "old firmware") and (set(cmds) - {"0x1", "0xa1"}): errors.append("did something to the wrong or unready robot")
     if mode == "no confirm" and not has("put: Eilik didn't confirm"): errors.append("missed a failed write")
     for e in sorted(set(errors)): print("    FAIL", e)
     return not errors
 
 
 if __name__ == "__main__":
-    modes = sys.argv[2:] or ["normal", "stuck", "wrong robot", "bad card", "no confirm"]
+    modes = sys.argv[2:] or ["normal", "old boot", "stuck", "wrong robot", "bad card", "no confirm", "old firmware", "no boot version"]
     ok = [run(sys.argv[1], m) for m in modes]
     print("ALL PASS" if all(ok) else "FAILED")
     sys.exit(not all(ok))

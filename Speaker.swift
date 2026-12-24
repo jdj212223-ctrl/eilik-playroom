@@ -104,7 +104,8 @@ final class SpeakerInstaller {
         let robot = try identify()
         try enterUpdateMode(robot)
         var info: [UInt8] = [UpdateCmd.content.rawValue, 1, UInt8(date[0] & 255), UInt8(date[0] >> 8)] + date[1...].map { UInt8($0) }
-        info += u32(data.count) + Array(id.utf8)
+        if try bootVersion() > 1 { info += u32(data.count) }      // older ones don't expect the size
+        info += Array(id.utf8)
         progress?("Asking Eilik about the song", 0)
         guard let a = try ask(info, wait: 5), a.count >= 9, a[5] == UpdateCmd.content.rawValue, a[6] == 1 else {
             throw LinkError("Eilik didn't accept the song. Nothing was written. Switch it off and on.")
@@ -137,7 +138,8 @@ final class SpeakerInstaller {
         // reply: chip 12 bytes, model, firmware, boot version (4 bytes each), status
         let num = { (i: Int) in Int(r[i]) | Int(r[i + 1]) << 8 | Int(r[i + 2]) << 16 | Int(r[i + 3]) << 24 }
         guard num(18) == 0x1925B else { throw LinkError("This robot isn't the Eilik model this was made for, so nothing was done.") }
-        guard num(22) >= 6, num(26) >= 2 else { throw LinkError("Eilik's software is too old for this. Update it with the EnergizeLab app first.") }
+        // The boot version (at 26) is always 0 here: Eilik only reports it in update mode.
+        guard num(22) >= 6 else { throw LinkError("Eilik has firmware \(num(22)), and this needs 6 or newer. Update it with the EnergizeLab app first.") }
         return Robot(chip: r[6..<18].map { String(format: "%02x", $0) }.joined(), firmware: num(22), status: r[30])
     }
 
@@ -157,6 +159,17 @@ final class SpeakerInstaller {
             close()                                 // Eilik drops off USB while it restarts
         }
         throw LinkError("Eilik didn't go into update mode. Nothing was written. Switch it off and on.")
+    }
+
+    /// Only meaningful in update mode. Asked twice if needed, like the updater does.
+    private func bootVersion() throws -> Int {
+        for _ in 0..<2 {
+            if let r = try ask([Cmd.ping.rawValue], wait: 1), r.count >= 32, r[5] == Cmd.ping.rawValue {
+                let v = Int(r[26]) | Int(r[27]) << 8 | Int(r[28]) << 16 | Int(r[29]) << 24
+                if v > 0 { return v }
+            }
+        }
+        throw LinkError("Eilik didn't report its update mode version. Nothing was written. Switch it off and on.")
     }
 
     // MARK: Serial

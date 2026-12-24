@@ -15,7 +15,11 @@ This is an unofficial fan project. It is not made, approved or supported by Ener
 
 Everything above is live: it works while Eilik is plugged in and the app is open. Without a robot, the app still shows a preview.
 
-## Build it
+## Download
+
+Get the newest version from [Releases](https://github.com/jdj212223-ctrl/eilik-playroom/releases/latest). You need an Apple silicon Mac with macOS 14 or later. macOS blocks the app the first time, because it isn't signed with a paid Apple developer account. To allow it, go to System Settings > Privacy & Security and choose Open Anyway.
+
+## Build it yourself
 
 You need an Apple silicon Mac with macOS 14 or later, and Xcode or its command line tools.
 
