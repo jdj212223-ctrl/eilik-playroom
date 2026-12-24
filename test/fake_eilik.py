@@ -1,9 +1,14 @@
 """Pretends to be Eilik on a virtual serial port and checks everything the app sends.
 Usage: python3 test/fake_eilik.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
 """
-import math, os, pty, select, subprocess, sys, time, tty
+import math, os, pty, select, struct, subprocess, sys, time, tty
 
 LIMITS = {1: (1150, 1850), 2: (1150, 1850), 3: (1350, 1650), 4: (1300, 1700)}
+# model, firmware, boot version, status. The first was read from a real Eilik that was stuck.
+STATES = {"update mode": (0x1925B, 2, 3, 0xFF), "update mode, bad card": (0x1925B, 2, 3, 5), "update mode, checking": (0x1925B, 2, 3, 3),
+          "bad card": (0x1925B, 13, 0, 9), "other robot": (0x3E9388, 1, 0, 0xFE)}
+SAYS = {"update mode": "stuck in update mode. Its memory card is fine", "update mode, bad card": "stuck in update mode, and it reports a problem",
+        "update mode, checking": "still checking its memory card", "bad card": "Eilik reports a problem with its memory card", "other robot": "different robot model"}
 ck = lambda b: 255 - sum(b) % 256
 
 
@@ -69,7 +74,9 @@ def run(app, mode):
             # Overlap check: nothing may arrive while a command is still being handled.
             time.sleep(0.003)
             if buf or select.select([master], [], [], 0)[0]: errors.append("sent before the ACK")
-            if cmd == 0x01: r = frame(1, b"\x944424\x0e\0H090" + bytes(20))
+            if cmd == 0x01:       # laid out like a real answer
+                model, firmware, boot, status = STATES.get(mode, (0x1925B, 13, 0, 0xFE))
+                r = frame(1, b"\x94\xda4424\x0e\0H090" + struct.pack("<IIIB", model, firmware, boot, status) + bytes(9))
             elif cmd == 0xA1: r = frame(0xA1, bytes([4]) + b"".join(bytes([i]) + v.to_bytes(2, "little") for i, v in pos.items()))
             else: r = frame(cmd, [1])
             os.write(master, r)
@@ -88,12 +95,16 @@ def run(app, mode):
         if last != 0xA6: errors.append("did not hand the screen back")
         if seen.get(0xA4, 0) < 60 or seen.get(0xA2, 0) < 15: errors.append("too few frames")
         if "state on" not in out: errors.append("never connected")
+    if mode in STATES and (set(seen) != {1} or SAYS[mode] not in out or "state on" in out): errors.append("wrong diagnosis, or did more than ask")
     if mode == "silent" and (set(seen) != {1} or "didn't answer like Eilik" not in out): errors.append("talked to a silent device")
     if mode == "wedged" and (0xA2 in seen or "motors aren't answering" not in out): errors.append("missed the motor fault")
     for e in sorted(set(errors)): print("  FAIL", e, f"x{errors.count(e)}")
     return not errors
 
 
-ok = [run(sys.argv[1], m) for m in ("normal", "silent", "wedged", "motor music", "hands on the arms")]
+from concurrent.futures import ThreadPoolExecutor
+modes = ["normal", "silent", "wedged", "motor music", "hands on the arms", *STATES]
+with ThreadPoolExecutor(2) as pool:      # two at a time keeps the timing checks honest
+    ok = list(pool.map(lambda m: run(sys.argv[1], m), modes))
 print("ALL PASS" if all(ok) else "FAILED")
 sys.exit(not all(ok))

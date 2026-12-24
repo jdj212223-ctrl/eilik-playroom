@@ -35,7 +35,11 @@ git clone https://github.com/jdj212223-ctrl/eilik-playroom.git
 
 Then open `Eilik Playroom.app` in the `eilik-playroom` folder. Close RobotStudio and EnergizeLab before you connect, because only one app can use Eilik at a time.
 
-## If your Eilik says "ready to update"
+## If Eilik gets stuck
+
+When you connect, the app checks whether Eilik is in update mode, has memory card trouble, or has motors that aren't answering, and tells you what to do. It only asks questions and changes nothing.
+
+### If your Eilik says "ready to update"
 
 Versions 1.2 to 1.4 had an experimental feature for putting songs on Eilik's own speaker. Its safety check left a real Eilik in update mode, and switching it off and on did not help. The feature was removed in 1.4.1.
 

@@ -29,6 +29,30 @@ func checksum(_ bytes: ArraySlice<UInt8>) -> UInt8 {
     255 - UInt8(bytes.reduce(0) { $0 + Int($1) } % 256)
 }
 
+/// Works out from Eilik's own status answer why it can't be used, or nil when all is well. Only reads.
+/// Answer: chip 12 bytes, then model, firmware and boot version (4 bytes each), then a status byte.
+/// The boot version is 0 in normal use, so any other number means update mode.
+func whyStuck(_ p: [UInt8]) -> String? {
+    guard p.count >= 25 else { return "Eilik gave an answer this app doesn't understand. Switch it off and on, then try again." }
+    let num = { (i: Int) in Int(p[i]) | Int(p[i + 1]) << 8 | Int(p[i + 2]) << 16 | Int(p[i + 3]) << 24 }
+    let status = p[24]
+    guard num(12) == 0x1925B else { return "This is a different robot model. Eilik Playroom only works with Eilik." }
+    if num(20) != 0 {
+        let fix = "To fix it, keep Eilik plugged in, quit this app and RobotStudio, then run a normal online update in the EnergizeLab app."
+        switch status {
+        case 2...4: return "Eilik is in update mode and still checking its memory card. Wait a minute, then connect again."
+        case 5: return "Eilik is stuck in update mode, and it reports a problem with its memory card. Open the EnergizeLab app and see what it says. Formatting the card erases it, so ask EnergizeLab support first."
+        case 0xFF: return "Eilik is stuck in update mode. Its memory card is fine. " + fix
+        default: return "Eilik is stuck in update mode (code \(status)). " + fix
+        }
+    }
+    switch status {
+    case 6...8: return "Eilik is still checking its memory card. Wait a minute, then connect again."
+    case 9: return "Eilik reports a problem with its memory card. Open the EnergizeLab app and see what it says. Formatting the card erases it, so ask EnergizeLab support first."
+    default: return nil
+    }
+}
+
 /// Motor order: right arm, left arm, body, head. The true mechanical limits are unknown, so these are cautious.
 let limits: [ClosedRange<Int>] = [1150...1850, 1150...1850, 1350...1650, 1300...1700]
 let maxStep = 260            // per motor packet
@@ -201,9 +225,10 @@ final class Link {
         rx = []; lastFB = []; misses = 0; lastMotor = 0
 
         // Nothing else is sent until the device has answered like an Eilik.
-        guard try request(.ping) != nil else {
-            throw LinkError("That USB device didn't answer like Eilik. Is Eilik switched on?")
+        guard let info = try request(.ping) else {
+            throw LinkError("That USB device didn't answer like Eilik. Switch Eilik on, and close RobotStudio and EnergizeLab.")
         }
+        if let problem = whyStuck(info) { throw LinkError(problem) }     // nothing more is sent to a stuck Eilik
         motorsOK = false
         if let read = try readMotors() {
             motorsOK = read.allSatisfy { $0 > 0 }
@@ -240,7 +265,7 @@ final class Link {
         }
         misses += 1
         rx = []
-        if misses >= 3 { throw LinkError("Eilik stopped answering. Switch it off and on, then reconnect.") }
+        if misses >= 3 { throw LinkError("Eilik stopped answering. Click Connect Eilik, and the app will check why.") }
         return nil
     }
 
