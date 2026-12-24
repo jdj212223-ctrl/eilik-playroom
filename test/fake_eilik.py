@@ -1,0 +1,78 @@
+"""Pretends to be Eilik on a virtual serial port and checks everything the app sends.
+Usage: python3 test/fake_eilik.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
+"""
+import os, pty, select, subprocess, sys, time, tty
+
+LIMITS = {1: (1150, 1850), 2: (1150, 1850), 3: (1350, 1650), 4: (1300, 1700)}
+ck = lambda b: 255 - sum(b) % 256
+
+
+def frame(cmd, data):
+    n = len(data) + 4
+    body = bytes([n & 255, n >> 8, cmd]) + bytes(data)
+    return b"\xaa\xaa\xaa" + body + bytes([ck(body)])
+
+
+# Captured packets from the protocol page keep this fake honest.
+assert frame(0x01, []) == bytes.fromhex("AAAAAA040001FA")
+assert frame(0xA1, []) == bytes.fromhex("AAAAAA0400A15A")
+assert frame(0xA2, [1]) == bytes.fromhex("AAAAAA0500A20157")
+
+
+def run(app, mode):
+    master, slave = pty.openpty()
+    tty.setraw(master); tty.setraw(slave)
+    p = subprocess.Popen([app, "--selftest", os.ttyname(slave)], stdout=subprocess.PIPE, text=True)
+    pos = {i: 0 if mode == "wedged" else 1500 for i in LIMITS}
+    seen, errors, buf, last_motor, last = {}, [], b"", 0, None
+    while p.poll() is None:
+        if not select.select([master], [], [], 0.05)[0]:
+            continue
+        buf += os.read(master, 4096)
+        while len(buf) >= 5:
+            if buf[:3] != b"\xaa\xaa\xaa":
+                errors.append("bad header"); buf = b""; break
+            n = int.from_bytes(buf[3:5], "little")
+            if len(buf) < n + 3:
+                break
+            f, buf = buf[:n + 3], buf[n + 3:]
+            cmd, data = f[5], f[6:-1]
+            seen[cmd] = seen.get(cmd, 0) + 1
+            last = cmd
+            if ck(f[3:-1]) != f[-1]: errors.append("bad checksum")
+            if cmd not in (0x01, 0xA1, 0xA2, 0xA4, 0xA6): errors.append(f"FORBIDDEN command {cmd:#x}")
+            if cmd == 0xA6 and data != b"\0": errors.append("A6 with a value other than 0")
+            if cmd == 0xA4 and len(data) != 1024: errors.append("bad display size")
+            if cmd == 0xA2:
+                now = time.monotonic()
+                if now - last_motor < 0.08: errors.append("motor packets too fast")
+                last_motor = now
+                for i in range(data[0]):
+                    m, v = data[1 + i * 3], int.from_bytes(data[2 + i * 3:4 + i * 3], "little")
+                    if not LIMITS[m][0] <= v <= LIMITS[m][1]: errors.append(f"motor {m} out of range: {v}")
+                    if abs(v - pos[m]) > 260: errors.append(f"motor {m} jumped {pos[m]} to {v}")
+                    pos[m] = v
+            if mode == "silent": continue
+            # Overlap check: nothing may arrive while a command is still being handled.
+            time.sleep(0.003)
+            if buf or select.select([master], [], [], 0)[0]: errors.append("sent before the ACK")
+            if cmd == 0x01: r = frame(1, b"\x944424\x0e\0H090" + bytes(20))
+            elif cmd == 0xA1: r = frame(0xA1, bytes([4]) + b"".join(bytes([i]) + v.to_bytes(2, "little") for i, v in pos.items()))
+            else: r = frame(cmd, [1])
+            os.write(master, r)
+    out = p.stdout.read()
+    print(f"[{mode}] commands:", {hex(k): v for k, v in seen.items()}, "| app said:", out.strip().replace("\n", " / "))
+    if mode == "normal":
+        if set(pos.values()) != {1500}: errors.append(f"did not return to centre: {pos}")
+        if last != 0xA6: errors.append("did not hand the screen back")
+        if seen.get(0xA4, 0) < 60 or seen.get(0xA2, 0) < 15: errors.append("too few frames")
+        if "state on" not in out: errors.append("never connected")
+    if mode == "silent" and (set(seen) != {1} or "didn't answer like Eilik" not in out): errors.append("talked to a silent device")
+    if mode == "wedged" and (0xA2 in seen or "motors aren't answering" not in out): errors.append("missed the motor fault")
+    for e in sorted(set(errors)): print("  FAIL", e, f"x{errors.count(e)}")
+    return not errors
+
+
+ok = [run(sys.argv[1], m) for m in ("normal", "silent", "wedged")]
+print("ALL PASS" if all(ok) else "FAILED")
+sys.exit(not all(ok))
