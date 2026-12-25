@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eilik Playroom</title>
+<meta name="description" content="A free Mac app for the Eilik desk robot. Pick its face, moves and sounds, play games on its screen, and connect it to Minecraft and AI agents.">
+<meta property="og:title" content="Eilik Playroom">
+<meta property="og:description" content="A free Mac app that lets you choose what your Eilik desk robot does.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffca4d'/%3E%3Crect x='8' y='14' width='48' height='36' rx='16' fill='%23fff'/%3E%3Crect x='13' y='19' width='38' height='26' rx='11' fill='%230f1726'/%3E%3Crect x='22' y='25' width='7' height='13' rx='3.5' fill='%2373e6ff'/%3E%3Crect x='35' y='25' width='7' height='13' rx='3.5' fill='%2373e6ff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800;900&display=swap">
+<style>
+:root{color-scheme:light;--desk:#ffca4d;--sky:#7fcdee;--ink:#14243a;--soft:#46566b;--screen:#0f1726;--glow:#73e6ff;--go:#1257ab;--pad:max(5vw,18px)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;color:var(--ink);background:#fff;font:17px/1.55 Nunito,ui-rounded,"SF Pro Rounded",system-ui,sans-serif;overflow-x:clip}
+img{max-width:100%;height:auto;display:block}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(38px,5vw,60px);line-height:1.04;letter-spacing:-.02em;font-weight:900;text-wrap:balance}
+h2{font-size:clamp(28px,3.6vw,42px);line-height:1.1;letter-spacing:-.015em;font-weight:900;text-wrap:balance}
+h3{font-size:20px;line-height:1.3;font-weight:800}
+a{color:var(--go)}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.in{max-width:1180px;margin-inline:auto}
+.band{padding:clamp(56px,8vw,112px) var(--pad)}
+.btn{display:inline-flex;align-items:center;min-height:50px;padding:0 24px;border-radius:14px;font-weight:700;text-decoration:none;background:var(--ink);color:#fff}
+.btn:hover{background:#000}
+.btn.alt{background:#fff;color:var(--ink)}
+.btn.alt:hover{background:#eef6fb}
+.lead{font-size:clamp(18px,1.7vw,21px);max-width:34em}
+.small{font-size:15px}
+
+#hero{position:relative;background:linear-gradient(var(--sky) 0 79.95%,var(--desk) 80%);min-height:min(860px,100svh);display:grid;grid-template-rows:auto 1fr}
+nav{display:flex;align-items:center;gap:8px 26px;padding:20px var(--pad);font-weight:700;position:relative;z-index:2}
+nav a{color:var(--ink);text-decoration:none;padding:10px 0}
+nav a:hover{text-decoration:underline;text-underline-offset:4px}
+nav b{font-size:20px;margin-right:auto}
+#robot{position:absolute;right:0;top:0;width:56%;height:100%}
+.pitch{position:relative;z-index:1;align-self:center;padding:10px var(--pad) 21vh;max-width:min(52%,680px)}
+.pitch .lead{margin:20px 0 28px}
+.acts{display:flex;flex-wrap:wrap;gap:12px}
+.pitch .small{margin-top:16px}
+#moods{position:absolute;z-index:2;right:0;bottom:22px;width:56%;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:0 18px}
+#moods button{font:inherit;font-weight:700;font-size:16px;color:var(--ink);background:#fff;border:0;border-radius:12px;min-height:44px;padding:0 16px;cursor:pointer}
+#moods button[aria-pressed=true]{background:var(--ink);color:#fff}
+
+#faces{background:var(--screen);display:grid;grid-template-columns:repeat(12,minmax(0,1fr));overflow:hidden}
+#faces canvas{width:100%;display:block;image-rendering:pixelated}
+
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,80px);align-items:start}
+dl{margin:0;display:grid;gap:26px}
+dl div{border-top:2px solid var(--ink);padding-top:16px;display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:6px 24px}
+dt{font-weight:800;font-size:20px}
+dd{margin:0;color:var(--soft)}
+
+#try{background:var(--desk)}
+#try .head{display:flex;flex-wrap:wrap;gap:18px 40px;align-items:end;justify-content:space-between;margin-bottom:34px}
+.win{border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 2px 0 #0002,0 30px 60px -20px #6b4a0066}
+.bar{display:flex;gap:8px;align-items:center;padding:12px 16px;background:#eceff2;font-weight:700;font-size:14px;color:var(--soft)}
+.bar i{width:12px;height:12px;border-radius:50%;background:#c3cad1}
+.bar span{margin-inline:auto;padding-right:52px}
+#frame{position:relative;overflow:hidden;height:0}
+#frame iframe{border:0;width:1120px;height:730px;transform-origin:0 0;position:absolute;left:0;top:0}
+
+#game{background:var(--screen);color:#fff}
+#game .two{align-items:center;grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+#climb{width:100%;aspect-ratio:2;image-rendering:pixelated;display:block;border:clamp(8px,1.4vw,18px) solid #f7fafc;border-radius:clamp(28px,5vw,64px);background:#000}
+#game p{color:#c8d5e6;margin-top:18px}
+
+#mc{background:#d9f0d2}
+#mc figure{margin:0 0 44px}
+#mc img.shot{width:100%;border-radius:16px;image-rendering:auto}
+figcaption{font-size:15px;color:var(--soft);margin-top:10px}
+#blocks{list-style:none;margin:36px 0 0;padding:0;display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:10px;text-align:center;font-weight:700;font-size:14px}
+#blocks img{width:100%;image-rendering:pixelated;margin-bottom:6px}
+
+.cmd{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;background:var(--screen);color:#e6f7ff;border-radius:14px;padding:8px 8px 8px 18px;margin-top:10px}
+.cmd code{overflow-x:auto;scrollbar-width:thin;scrollbar-color:#46607c transparent;white-space:nowrap;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:10px 0}
+.cmd button{font:inherit;font-weight:700;font-size:15px;min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#fff;color:var(--ink);cursor:pointer}
+.tools h3{margin-top:28px}.tools h3:first-child{margin-top:0}
+
+#safe{background:#eaf6fc}
+#safe ul{margin:0;padding:0;list-style:none;display:grid;gap:22px}
+#safe li{border-top:2px solid var(--ink);padding-top:16px}
+#safe li b{display:block;font-size:19px}
+details{border-top:2px solid var(--ink);padding:4px 0}
+details:last-child{border-bottom:2px solid var(--ink)}
+summary{cursor:pointer;font-weight:800;font-size:19px;padding:16px 0;list-style-position:outside}
+details p{padding-bottom:20px;color:var(--soft);max-width:42em}
+
+#get{background:var(--sky);text-align:center}
+#get .lead{margin:16px auto 28px}
+#get .acts{justify-content:center}
+footer{background:var(--ink);color:#c8d5e6;padding:40px var(--pad);font-size:15px}
+footer .in{display:flex;flex-wrap:wrap;gap:14px 40px;justify-content:space-between}
+footer p{max-width:44em}
+footer a{color:#fff}
+
+@media(max-width:900px){
+  nav a.opt{display:none}
+  #hero{min-height:0;background:linear-gradient(var(--sky) 0 var(--cut,82%),var(--desk) var(--cut,82%))}
+  .pitch{max-width:none;padding-bottom:0}
+  #hero{grid-template-rows:auto auto auto auto}
+  #robot{position:static;width:100%;height:auto;aspect-ratio:1/1;max-height:520px}
+  #moods{position:static;width:100%;padding:0 18px 28px;background:var(--desk)}
+  #hero{background:var(--sky)}
+  #faces{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .two,#game .two{grid-template-columns:minmax(0,1fr)}
+  #blocks{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media(max-width:560px){dl div{grid-template-columns:minmax(0,1fr)}.btn{width:100%;justify-content:center}nav b{font-size:18px}#frame iframe{pointer-events:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header id="hero">
+  <nav aria-label="Main"><b>Eilik Playroom</b><a class="opt" href="#try">Try it</a><a class="opt" href="#mc">Minecraft</a><a class="opt" href="#agents">AI agents</a><a class="opt" href="#safe">Safety</a><a href="https://github.com/jdj212223-ctrl/eilik-playroom">GitHub</a></nav>
+  <div class="pitch">
+    <h1>Choose what your Eilik does</h1>
+    <p class="lead">Eilik Playroom is a free Mac app for the Eilik desk robot. Pick a face, a move and a sound, and Eilik does it right away.</p>
+    <div class="acts"><a class="btn" href="https://github.com/jdj212223-ctrl/eilik-playroom/releases/latest">Download for Mac</a><a class="btn alt" href="#try">Try it here</a></div>
+    <p class="small">Needs an Apple silicon Mac with macOS 14 or later, and a USB cable.</p>
+  </div>
+  <canvas id="robot" role="img" aria-label="Drawing of Eilik. Use the mood buttons to change what it does."></canvas>
+  <div id="moods" role="group" aria-label="Try a mood"></div>
+</header>
+<div id="faces" aria-hidden="true"></div>
+
+<main>
+<section class="band" id="features"><div class="in two">
+  <div><h2>Everything about Eilik, in a few clicks</h2><p class="lead" style="margin-top:18px">No timeline and no motor numbers. You see each change on screen while the robot does it.</p></div>
+  <dl>
+    <div><dt>Faces</dt><dd>Mix 12 kinds of eyes, 8 mouths and extras like glasses and whiskers. Or draw your own face, use a picture, or write a message.</dd></div>
+    <div><dt>Moves</dt><dd>Wave, dance, hug, march and more. Set how fast and how big, or make your own pose.</dd></div>
+    <div><dt>Music</dt><dd>Add your own songs. The app finds the beat, and Eilik dances to it while the song plays on your Mac.</dd></div>
+    <div><dt>Motor music</dt><dd>Eilik's arms can whir the tune: faster for high notes, slower for low ones.</dd></div>
+    <div><dt>Moods</dt><dd>Save a face, move and sound together, then play all your moods as a show.</dd></div>
+  </dl>
+</div></section>
+
+<section class="band" id="try"><div class="in">
+  <div class="head"><div><h2>This is the real app. Try it.</h2><p class="lead" style="margin-top:14px">It runs here without a robot, so nothing on your desk will move.</p></div><a class="btn" href="demo.html">Open it full size</a></div>
+  <div class="win"><div class="bar"><i></i><i></i><i></i><span>Eilik Playroom</span></div><div id="frame"><iframe src="demo.html" title="Eilik Playroom demo" loading="lazy"></iframe></div></div>
+</div></section>
+
+<section class="band" id="game"><div class="in two">
+  <canvas id="climb" width="128" height="64" role="img" aria-label="The game Don't Look Down: a small figure climbs a ladder while a pale monster follows"></canvas>
+  <div><h2>A horror game on a robot's face</h2><p class="lead">In Don't Look Down, something is climbing up after you. Climb faster, or get caught.</p><p>You play with the keyboard, and Eilik's screen shows the game. Arm Pong is there too. Playing with Eilik's arms doesn't work well yet, because the motors hold on.</p></div>
+</div></section>
+
+<section class="band" id="mc"><div class="in">
+  <figure><img class="shot" src="img/minecraft.png" width="960" height="540" alt="A white and blue robot player named Eilik in Minecraft with a smiling screen face, next to colourful blocks with pictures on them"><figcaption>Eilik's player in Minecraft. Its face shows the robot's screen.</figcaption></figure>
+  <div class="two">
+    <div><h2>Eilik joins your Minecraft world</h2></div>
+    <dl>
+      <div><dt>Eilik plays</dt><dd>Eilik runs itself on your desk, and its own player does the same in your world. For Fabric 1.20.1. This is new and experimental.</dd></div>
+      <div><dt>Eilik reacts</dt><dd>Get hurt, meet a creeper or level up, and the robot on your desk reacts. One file for Fabric, Forge and NeoForge, made for Minecraft 1.20.1 and newer.</dd></div>
+    </dl>
+  </div>
+  <ul id="blocks" aria-label="The 13 Eilik blocks"></ul>
+  <p class="small" style="margin-top:18px;max-width:46em">There is a block for each thing Eilik can do. When Eilik does it nearby, its player uses the block and it sends a redstone signal. Nobody else can use them.</p>
+</div></section>
+
+<section class="band" id="agents"><div class="in two">
+  <div><h2>Let an AI agent use Eilik</h2><p class="lead" style="margin-top:18px">Claude, Codex and other agents can pick faces, words, moves and sounds. You turn this on in the app, and only programs on your Mac can connect.</p></div>
+  <div class="tools">
+    <h3>Claude Code</h3><div class="cmd"><code>claude mcp add --scope user eilik -- "/Applications/Eilik Playroom.app/Contents/MacOS/EilikPlayroom" --mcp</code><button>Copy</button></div>
+    <h3>Codex</h3><div class="cmd"><code>codex mcp add eilik -- "/Applications/Eilik Playroom.app/Contents/MacOS/EilikPlayroom" --mcp</code><button>Copy</button></div>
+    <h3>Models you download</h3><div class="cmd"><code>python3 agents/ollama_eilik.py your-model</code><button>Copy</button></div>
+  </div>
+</div></section>
+
+<section class="band" id="safe"><div class="in two">
+  <div><h2>What it does to your robot, and what it doesn't</h2><p class="lead" style="margin-top:18px">This is a fan project, so here is exactly what to expect.</p></div>
+  <ul>
+    <li><b>Nothing is saved on Eilik</b>Your faces and moves work while it's plugged in and the app is open. The app can't change its firmware or files.</li>
+    <li><b>The motors stay within careful limits</b>Moves go in small steps, one command at a time.</li>
+    <li><b>Eilik's own reactions can still show for a moment</b>If you lift it up, it may panic briefly before your face comes back.</li>
+    <li><b>Old versions had a serious bug</b>Versions 1.2 to 1.4 could leave Eilik in update mode, showing "ready to update". A normal online update in the official EnergizeLab app fixed it on our robot. That code was removed in 1.4.1.</li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="in two">
+  <h2>Questions</h2>
+  <div>
+    <details><summary>Is this made by Energize Lab?</summary><p>No. It is an unofficial fan project, not made, approved or supported by Energize Lab. You use it at your own risk.</p></details>
+    <details><summary>Does it work without a robot?</summary><p>Yes, as a preview. You can make moods, play the games and see everything on screen.</p></details>
+    <details><summary>Why does my Mac block it the first time?</summary><p>The app isn't signed with a paid Apple developer account. To allow it, go to System Settings, then Privacy &amp; Security, and choose Open Anyway.</p></details>
+    <details><summary>Can Eilik's own speaker play my music?</summary><p>No. There is no known way to do that safely over USB, so sound comes from your Mac.</p></details>
+    <details><summary>Is there a Windows version?</summary><p>No, only Mac. The code is open source, so you are welcome to make one.</p></details>
+  </div>
+</div></section>
+</main>
+
+<section class="band" id="get"><h2>Give your Eilik a new face today</h2><p class="lead">Free and open source.</p><div class="acts"><a class="btn" href="https://github.com/jdj212223-ctrl/eilik-playroom/releases/latest">Download for Mac</a><a class="btn alt" href="https://github.com/jdj212223-ctrl/eilik-playroom">See the code</a></div></section>
+<footer><div class="in"><p>Unofficial fan project. Eilik is a product of Energize Lab, and Minecraft belongs to Mojang. Neither is involved in this project. The USB protocol comes from the <a href="https://eiliksdk.com/protocol/">PyEilik notes</a> and the community behind them.</p><p><a href="https://github.com/jdj212223-ctrl/eilik-playroom/blob/main/LICENSE">MIT License</a></p></div></footer>
+
+<script src="eilik.js"></script>
+<script>
+{
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const MOODS=[['Hello',{mouth:'smile',move:'wave'}],['Party',{eyes:'star',mouth:'open',move:'dance',speed:1.2,big:1}],['In love',{eyes:'love',mouth:'smile',extra:'blush',move:'hug'}],['Grumpy',{eyes:'angry',mouth:'frown',move:'no'}],['Kitty',{eyes:'cat',mouth:'cat',extra:'whiskers',move:'wiggle',speed:.7}],['Nap time',{eyes:'sleepy',extra:'zzz',move:'breathe',speed:.6}]];
+let mood={...base(),...MOODS[0][1]},phase=0,pose=[0,0,0,0],last=performance.now();
+MOODS.forEach(([name,m],i)=>{const b=document.createElement('button');b.textContent=name;b.setAttribute('aria-pressed',i===0);b.onclick=()=>{mood={...base(),...m};for(const x of $('moods').children)x.setAttribute('aria-pressed',x===b);if(calm)paint(1.2)};$('moods').append(b)});
+for(const k in EYES){const c=screenCanvas();drawFace(c,{...base(),eyes:k,mouth:['smile','none','open','smile','open','frown','frown','none','tongue','o','flat','cat'][Object.keys(EYES).indexOf(k)],size:.85},0);paintBits(c,pack(c),[115,230,255]);$('faces').append(c)}
+function paint(t){drawFace(face,mood,t);paintBits(glow,pack(face),[115,230,255]);const w=MOVES[mood.move][1](calm?.2:phase,mood);pose=calm?w.map(v=>v*mood.big):pose.map((v,i)=>v+clamp(w[i]*mood.big-v,-.2,.2));drawRobot(pose)}
+const G=GAMES.climb,gc=$('climb').getContext('2d',{willReadFrequently:true});let g=G.make();
+function play(dt){const pull=calm?0:g.t<14?27:6;G.run(g,dt,{pull});if(g.dead>4)g=G.make();gc.setTransform(1,0,0,1,0,0);gc.fillStyle='#000';gc.fillRect(0,0,W,H);gc.fillStyle=gc.strokeStyle='#fff';G.draw(gc,g);paintBits($('climb'),pack($('climb')),[115,230,255])}
+const seen=el=>{const r=el.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight};
+if(calm){paint(1.2);Object.assign(g,{intro:0,gap:.4,h:18,step:9,t:1});play(0);addEventListener('resize',()=>paint(1.2))}
+else{const tick=()=>{const now=performance.now(),dt=Math.min(.1,(now-last)/1000);if(dt>=.033){last=now;phase+=dt*mood.speed;if(seen($('robot')))paint(now/1000);if(seen($('climb')))play(dt)}requestAnimationFrame(tick)};paint(1);play(0);requestAnimationFrame(tick)}
+const fit=()=>{const f=$('frame'),k=f.clientWidth/1120;f.style.height=730*k+'px';f.firstElementChild.style.transform=`scale(${k})`};const frameRO=new ResizeObserver(fit);frameRO.observe($('frame'));
+for(const n of['walk','happy','angry','sad','dance','sleep','love','laugh','shoot','fish','gift','magic','friend']){const l=document.createElement('li'),i=new Image(16,16);i.src=`img/block-${n}.png`;i.alt='';l.append(i,n[0].toUpperCase()+n.slice(1));$('blocks').append(l)}
+for(const b of document.querySelectorAll('.cmd button'))b.onclick=async()=>{try{await navigator.clipboard.writeText(b.previousElementSibling.textContent);b.textContent='Copied'}catch{b.textContent='Select it'}setTimeout(()=>b.textContent='Copy',1600)};
+}
+</script>
+</body>
+</html>
