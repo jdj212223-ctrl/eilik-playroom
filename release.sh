@@ -24,8 +24,12 @@ python3 -B test/fake_eilik.py "$BIN" || { echo "Tests failed. Nothing was releas
 node test/tune_test.js & E=$!
 python3 -B test/agents_test.py "$BIN" & F=$!
 "$WORK/src/minecraft-mod/build.sh" & G=$!
-OK=1; for p in $E $F $G; do wait $p || OK=0; done
+python3 -B test/watch_test.py "$BIN" & H=$!
+OK=1; for p in $E $F $G $H; do wait $p || OK=0; done
 [ $OK = 1 ] || { echo "Tests failed. Nothing was released."; exit 1; }
+
+mkdir -p "$WORK/src/minecraft-player/build/gametest"
+(cd "$WORK/src/minecraft-player" && ./gradlew build runGametest --console=plain) > "$WORK/player.log" 2>&1 || { tail -30 "$WORK/player.log"; echo "Tests failed. Nothing was released."; exit 1; }
 
 ZIP="$WORK/Eilik-Playroom-$V.zip"
 ditto -c -k --keepParent "$APP" "$ZIP"
@@ -33,4 +37,4 @@ printf '%s\n\n%s\n' "$1" "**Opening it:** you need an Apple silicon Mac with mac
 
 This is an unofficial fan project, not made or supported by Energize Lab." > "$WORK/notes.md"
 git push -q origin main
-gh release create "v$V" "$ZIP" "$WORK"/src/minecraft-mod/build/*.jar --target "$(git rev-parse HEAD)" --title "Eilik Playroom $V" --notes-file "$WORK/notes.md"
+gh release create "v$V" "$ZIP" "$WORK"/src/minecraft-mod/build/*.jar "$WORK"/src/minecraft-player/build/libs/eilik-player-fabric-1.20.1-1.6.0.jar --target "$(git rev-parse HEAD)" --title "Eilik Playroom $V" --notes-file "$WORK/notes.md"

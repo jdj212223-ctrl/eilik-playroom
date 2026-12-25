@@ -32,6 +32,20 @@ Only you need the mod, not the server. It only reads your own game and changes n
 
 It is made for Minecraft 1.20.1 and newer. It was started on these versions, but not yet played with in a world: Fabric 1.20.1, 1.21.1, 1.21.4, 1.21.11, 26.1.2 and 26.3; Forge 1.20.1 and 26.3; NeoForge 1.21.1 and 26.1.2. Other versions up to 26.4.1 should work but have not been tried.
 
+## Eilik plays Minecraft
+
+![Eilik's player in Minecraft, with the robot's screen as its face](docs/eilik-player.png)
+
+Your real Eilik gets its own player. Eilik runs itself, the app watches its screen and motors, and the player does the same: when Eilik dances, gets angry or falls asleep on your desk, so does the one in your world. Its face is Eilik's live screen.
+
+1. Put `eilik-player-fabric-1.20.1-1.6.0.jar` and Fabric API in your `mods` folder. This mod is for Fabric 1.20.1 only.
+2. Open a world on the same Mac.
+3. In Eilik Playroom, connect Eilik and turn on **Let Eilik be itself and play** in the Agents tab. It needs the official EnergizeLab app installed, to recognize Eilik's faces.
+
+There are 13 Eilik blocks, one for each action: Walk, Happy, Angry, Sad, Dance, Sleep, Love, Laugh, Shoot, Fish, Gift, Magic and Friend. When Eilik does that action near its block, it walks over and uses it, and the block gives a redstone pulse. Only Eilik can use them. Friends who join your world need the mod too.
+
+The mod is an MCP server, and Eilik is its only user. It listens on this Mac only and needs a key that the app keeps in your Library folder.
+
 ## AI agents
 
 Turn on the same switch in the Agents tab. It also shows these commands with the right path for your Mac.
@@ -102,6 +116,14 @@ This one checks everything agents and Minecraft can do:
 ```bash
 python3 test/agents_test.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
 ```
+
+This one checks that the app recognizes what Eilik does by itself:
+
+```bash
+python3 test/watch_test.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
+```
+
+In `minecraft-player`, `./gradlew runGametest` tests Eilik's player in a real Minecraft server.
 
 `minecraft-mod/build.sh` builds and tests the mod, and needs a JDK, 17 or newer.
 

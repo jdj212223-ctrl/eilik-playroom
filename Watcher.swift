@@ -1,0 +1,164 @@
+// Lets Eilik run itself and play Minecraft. The app only looks: it reads the screen and motors, works out which of
+// Eilik's own reactions is showing, and passes that to Eilik's player through the MCP server inside the Minecraft mod.
+import Foundation
+
+/// What Eilik can be doing. The Minecraft mod has one block for each.
+let eilikActions = ["walk", "happy", "angry", "sad", "dance", "sleep", "love", "laugh", "shoot", "fish", "gift", "magic", "friend"]
+
+/// Which action each group of Eilik's official reactions stands for. Worked out by looking at the faces.
+private let groupAction: [String: String] = [
+    "2/01": "walk", "2/11": "walk", "7/01": "walk", "2/02": "happy", "2/12": "happy", "7/02": "happy", "2/03": "angry", "2/13": "angry", "7/03": "angry",
+    "2/04": "sad", "2/14": "sad", "7/04": "sad", "6/07": "dance", "0/01": "sleep", "0/06": "laugh", "4/04": "laugh", "1/11": "love", "1/12": "love", "1/13": "love", "4/01": "love",
+    "4/08": "shoot", "4/18": "shoot", "4/05": "shoot", "4/09": "fish", "4/10": "gift", "4/07": "magic",
+    "3/01": "friend", "3/02": "friend", "3/03": "friend", "3/04": "friend", "3/05": "friend", "5/13": "friend", "5/14": "friend", "5/23": "friend", "5/24": "friend"]
+
+/// 32 x 16 cells of 4 x 4 dots, one bit for each cell that is at least half lit.
+struct Look: Hashable {
+    var a = SIMD8<UInt64>()
+    init(_ fb: ArraySlice<UInt8>) {
+        let s = fb.startIndex
+        var bit = 0
+        for page in 0..<8 {
+            for cell in 0..<32 {
+                var low = 0, high = 0
+                for x in 0..<4 { let b = fb[s + page * 128 + cell * 4 + x]; low += (b & 15).nonzeroBitCount; high += (b >> 4).nonzeroBitCount }
+                if low >= 8 { a[bit >> 6] |= 1 << UInt64(bit & 63) }
+                if high >= 8 { a[(bit + 32) >> 6] |= 1 << UInt64((bit + 32) & 63) }
+                bit += 1
+            }
+            bit += 32
+        }
+    }
+    func distance(_ o: Look) -> Int { let x = a ^ o.a; var n = 0; for i in 0..<8 { n += x[i].nonzeroBitCount }; return n }
+}
+
+final class Recognizer {
+    private(set) var looks: [(Look, UInt32)] = []       // each known picture, and the actions it appears in
+    private var exact: [Look: UInt32] = [:]
+    static let folder = "/Applications/EnergizeLab.app/Contents/Frameworks/resource/EL/format_bz/e/"
+
+    /// Reads the official face animations from the user's own EnergizeLab app. Returns false when it isn't installed.
+    func load() -> Bool {
+        guard let walk = FileManager.default.enumerator(atPath: Self.folder) else { return false }
+        let files = walk.compactMap { $0 as? String }.filter { $0.split(separator: "/").count == 4 && groupAction[String($0.prefix(4))] != nil }
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: files.count) { i in
+            guard let d = unpack(Self.folder + files[i]), d.count > 9, d[4] == 0, let act = groupAction[String(files[i].prefix(4))], let bit = eilikActions.firstIndex(of: act) else { return }
+            var p = 9, mine = Set<Look>()
+            for _ in 0..<(Int(d[5]) | Int(d[6]) << 8 | Int(d[7]) << 16) {
+                guard p + 2 <= d.count else { break }
+                let s = Int(d[p]) | Int(d[p + 1]) << 8, end = p + 2 + s
+                guard s >= 5, end <= d.count else { break }
+                var fb: [UInt8] = []; fb.reserveCapacity(1024)
+                for k in stride(from: p + 2, to: end - 3, by: 2) { for _ in 0..<d[k] { fb.append(d[k + 1]) } }
+                guard fb.count == 1024 else { break }
+                mine.insert(Look(fb[...]))
+                p = end
+            }
+            lock.lock(); for l in mine { exact[l, default: 0] |= 1 << UInt32(bit) }; lock.unlock()
+        }
+        looks = exact.map { ($0.key, $0.value) }
+        return !looks.isEmpty
+    }
+
+    /// The one action this picture belongs to, or nil when it is unknown or used by several.
+    func action(_ fb: [UInt8]) -> String? {
+        let l = Look(fb[...])
+        if l.a == SIMD8<UInt64>() { return nil }        // blank: a blink or a pause
+        var found = exact[l]
+        if found == nil {
+            var best = 13                               // up to 12 of 512 cells may differ
+            for (k, v) in looks { let d = l.distance(k); if d < best { best = d; found = v } else if d == best, best < 13 { found = (found ?? 0) | v } }
+        }
+        guard let found, found.nonzeroBitCount == 1 else { return nil }
+        return eilikActions[found.trailingZeroBitCount]
+    }
+
+    private func unpack(_ path: String) -> [UInt8]? {
+        guard let z = FileManager.default.contents(atPath: path), !z.isEmpty else { return nil }
+        var size = max(1 << 16, z.count * 6)
+        while size <= 16 << 20 {
+            var out = [UInt8](repeating: 0, count: size), n = UInt32(size)
+            let r = out.withUnsafeMutableBytes { o in z.withUnsafeBytes { i in
+                BZ2_bzBuffToBuffDecompress(o.bindMemory(to: CChar.self).baseAddress, &n, UnsafeMutablePointer(mutating: i.bindMemory(to: CChar.self).baseAddress), UInt32(z.count), 0, 0) } }
+            if r == BZ_OK { return Array(out[0..<Int(n)]) }
+            guard r == BZ_OUTBUFF_FULL else { return nil }
+            size *= 4
+        }
+        return nil
+    }
+}
+
+/// Turns a stream of looks at Eilik into steady decisions, so one odd frame doesn't make the player twitch.
+struct Decider {
+    private(set) var action = "walk"
+    private var candidate = "", votes = 0, unsure = 0
+    private var arms: [Int]?
+    /// Returns the current action and whether an arm just moved clearly.
+    mutating func see(_ found: String?, _ pos: [Int]) -> (String, Bool) {
+        if let found {
+            unsure = 0
+            if found == action { candidate = ""; votes = 0 }
+            else if found == candidate { votes += 1; if votes >= 3 { action = found; candidate = ""; votes = 0 } }
+            else { candidate = found; votes = 1 }
+        } else { unsure += 1; if unsure > 50 { action = "walk" } }          // about five seconds of nothing clear
+        let swung = arms.map { abs($0[0] - pos[0]) > 90 || abs($0[1] - pos[1]) > 90 } ?? false
+        arms = pos
+        return (action, swung)
+    }
+}
+
+// MARK: - Eilik as an MCP client
+
+let minecraftPort: UInt16 = 47832
+
+/// Talks to the MCP server inside the Minecraft mod. Eilik is the one deciding; no AI is involved.
+final class EilikPlayer {
+    private let session: URLSession
+    private var next = 1, busy = false
+    private let port: UInt16
+    var onState: ((String) -> Void)?
+    private(set) var joined = false
+
+    init(port: UInt16 = minecraftPort) {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 3; c.connectionProxyDictionary = [:]
+        session = URLSession(configuration: c, delegate: nil, delegateQueue: .main)
+        self.port = port
+    }
+
+    /// A secret shared through a file only this user can read, so other programs can't steer Eilik's player.
+    static let keyFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Eilik Playroom/minecraft.key")
+    static func key() -> String {
+        if let k = try? String(contentsOf: keyFile, encoding: .utf8), k.count >= 32 { return k }
+        let k = UUID().uuidString + UUID().uuidString
+        try? FileManager.default.createDirectory(at: keyFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: keyFile.path, contents: Data(k.utf8), attributes: [.posixPermissions: 0o600])
+        return k
+    }
+
+    /// Main thread only. Skips a turn while the last one is still on its way.
+    func update(action: String, swing: Bool, head: Double, body: Double, screen: Data) {
+        guard !busy else { return }
+        call("eilik_update", ["action": action, "swing": swing, "head": head, "body": body, "screen": screen.base64EncodedString()])
+    }
+    func leave() { joined = false; call("eilik_leave", [:]) }
+
+    private func call(_ tool: String, _ args: [String: Any]) {
+        var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/mcp")!)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("Bearer " + Self.key(), forHTTPHeaderField: "Authorization")
+        next += 1
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": next, "method": "tools/call", "params": ["name": tool, "arguments": args] as [String: Any]] as [String: Any])
+        busy = true
+        session.dataTask(with: r) { [weak self] d, resp, _ in
+            guard let self else { return }
+            self.busy = false
+            guard let d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { self.joined = false; self.onState?("Waiting for Minecraft. Open a world with the Eilik player mod."); return }
+            let res = j["result"] as? [String: Any], text = ((res?["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ((j["error"] as? [String: Any])?["message"] as? String) ?? "Minecraft gave no answer."
+            self.joined = res != nil && res?["isError"] as? Bool != true
+            self.onState?(self.joined ? "Eilik is playing: \(text)" : text)
+        }.resume()
+    }
+}

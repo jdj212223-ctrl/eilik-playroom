@@ -1,0 +1,1 @@
+{ "schemaVersion": 1, "id": "eilikplayer-test", "version": "1", "entrypoints": { "fabric-gametest": ["eilikplayer.EilikTest"], "client": ["eilikplayer.EilikPhoto"] } }

@@ -1,0 +1,10 @@
+{
+ "variants": {
+  "powered=false": {
+   "model": "eilikplayer:block/shoot_block"
+  },
+  "powered=true": {
+   "model": "eilikplayer:block/shoot_block_on"
+  }
+ }
+}

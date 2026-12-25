@@ -14,6 +14,7 @@ enum Cmd: UInt8 {
     case ping = 0x01
     case readServos = 0xA1
     case writeServos = 0xA2
+    case readDisplay = 0xA3
     case writeDisplay = 0xA4
     case releaseDisplay = 0xA6   // only ever sent with the value 0
 }
@@ -59,7 +60,8 @@ let maxStep = 260            // per motor packet
 let motorInterval = 0.1      // seconds between motor packets
 
 /// pose: move to the given positions. tune: small quick arm steps. game: the arms follow the player's hands.
-enum MotorMode: String { case pose, tune, game }
+/// watch: Eilik runs itself and the app only looks.
+enum MotorMode: String { case pose, tune, game, watch }
 
 struct LinkError: Error { let text: String; init(_ t: String) { text = t } }
 
@@ -85,6 +87,9 @@ final class Link {
 
     /// Where the motors really are, reported while a game is on.
     var onArms: (([Int]) -> Void)?
+    /// Motor positions and screen, reported while Eilik runs itself.
+    var onLook: (([Int], [UInt8]) -> Void)?
+    private var watching = false
     var onState: ((_ state: String, _ message: String) -> Void)?
 
     func connect(_ path: String) {
@@ -128,6 +133,11 @@ final class Link {
             guard let next else { return }
             guard fd >= 0 else { continue }
             do {
+                if next.mode == .watch { try look(); continue }
+                if watching {               // taking control back: start from where the arms really are, slowly
+                    watching = false; lastFB = []
+                    if let now = try readMotors(), now.allSatisfy({ $0 > 0 }) { current = now }
+                }
                 if next.fb != lastFB {
                     if try request(.writeDisplay, next.fb) != nil { lastFB = next.fb }
                 }
@@ -177,6 +187,13 @@ final class Link {
 
     /// There is no known command that switches the motors off. Instead, an arm that is pushed away from its
     /// target gets its new place as the target, so it gives way. The body and head stay as they are.
+    /// Hands Eilik back to its own system once, then only reads.
+    private func look() throws {
+        if !watching { _ = try request(.releaseDisplay, [0]); watching = true }
+        guard let pos = try readMotors(), let r = try request(.readDisplay), r.count == 1025 else { return }
+        onLook?(pos, Array(r[1...]))
+    }
+
     private func followHands() throws {
         let now = ProcessInfo.processInfo.systemUptime
         guard motorsOK, now - lastMotor >= 0.035 else { return }
@@ -198,6 +215,7 @@ final class Link {
     }
 
     private func goHome() {
+        guard !watching else { return }     // Eilik already runs itself
         for _ in 0..<4 {
             lastMotor = 0
             guard (try? moveMotors(toward: [1500, 1500, 1500, 1500])) != nil else { return }
@@ -222,7 +240,7 @@ final class Link {
         var speed: speed_t = 125_000
         _ = ioctl(fd, 0x8008_5402, &speed)   // IOSSIOSPEED; USB ignores the rate, so failure is harmless
         tcflush(fd, TCIOFLUSH)
-        rx = []; lastFB = []; misses = 0; lastMotor = 0
+        rx = []; lastFB = []; misses = 0; lastMotor = 0; watching = false
 
         // Nothing else is sent until the device has answered like an Eilik.
         guard let info = try request(.ping) else {
@@ -317,6 +335,23 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
     var web: WKWebView!
     let link = Link()
     let agents = AgentServer()
+    let recognizer = Recognizer(), player = EilikPlayer()
+    var decider = Decider(), playing = false, bodyRest: Int?
+
+    /// Eilik's own actions become its Minecraft player's actions.
+    func startPlaying() {
+        guard !playing else { return }
+        playing = true; decider = Decider()
+        tell(["t": "play", "on": true, "message": "Learning Eilik's faces…"])
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let ok = !recognizer.looks.isEmpty || recognizer.load()
+            DispatchQueue.main.async { [self] in
+                guard ok else { playing = false; return tell(["t": "play", "on": false, "message": "Install the official EnergizeLab app in Applications first. Eilik's faces are recognized with it."]) }
+                tell(["t": "play", "on": true, "message": "Waiting for Minecraft. Open a world with the Eilik player mod."])
+            }
+        }
+    }
+    func stopPlaying() { guard playing else { return }; playing = false; player.leave(); tell(["t": "play", "on": false, "message": ""]) }
     var activity: NSObjectProtocol?
     var webTest: String?   // a song path; see --webtest below
     lazy var saveFile = webTest != nil || agentTestPort != nil ? FileManager.default.temporaryDirectory.appendingPathComponent("eilik-webtest-\(getpid()).json") : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -353,6 +388,17 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
             }
         }
         link.onArms = { [weak self] p in DispatchQueue.main.async { self?.tell(["t": "arms", "pos": p]) } }
+        player.onState = { [weak self] m in guard let self, self.playing else { return }; self.tell(["t": "play", "on": true, "message": m]) }
+        link.onLook = { [weak self] pos, fb in
+            guard let self else { return }
+            let found = self.recognizer.action(fb)
+            DispatchQueue.main.async {
+                guard self.playing else { return }
+                let (action, swing) = self.decider.see(found, pos)
+                self.tell(["t": "look", "pos": pos, "fb": Data(fb).base64EncodedString(), "action": action])
+                self.player.update(action: action, swing: swing, head: Double(pos[3] - 1500) / 200, body: Double(pos[2] - 1500) / 150, screen: Data(fb))
+            }
+        }
         agents.onState = { [weak self] on, message in DispatchQueue.main.async { self?.tell(["t": "agents", "on": on, "message": message]) } }
         agents.handle = { [weak self] path, body, reply in
             guard let self else { return reply(#"{"error":"closing"}"#) }
@@ -365,7 +411,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ n: Notification) { link.onState = nil; link.disconnect(wait: true) }
+    func applicationWillTerminate(_ n: Notification) { stopPlaying(); link.onState = nil; link.disconnect(wait: true) }
 
     func tell(_ o: [String: Any]) {
         guard let d = try? JSONSerialization.data(withJSONObject: o), let s = String(data: d, encoding: .utf8) else { return }
@@ -392,6 +438,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
             else { tell(["t": "state", "state": "off", "message": "Eilik was unplugged."]) }
         case "agents":
             if b["on"] as? Bool == true { agents.start(port: agentTestPort ?? agentPort) } else { agents.stop(); tell(["t": "agents", "on": false, "message": ""]) }
+        case "play": if b["on"] as? Bool == true { startPlaying() } else { stopPlaying() }
         case "copy":
             guard let s = b["text"] as? String else { return }
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
@@ -501,6 +548,23 @@ if args.count == 3, args[1] == "--selftest" {
     exit(0)
 }
 
+if args.count == 4, args[1] == "--watchtest" {
+    // Pretend Eilik on args[2], pretend Minecraft on port args[3]: the whole chain without a window.
+    let link = Link(), rec = Recognizer(), player = EilikPlayer(port: UInt16(args[3])!)
+    let began = Date(); let ok = rec.load()
+    print("learned \(rec.looks.count) pictures: \(ok), \(Int(Date().timeIntervalSince(began)))s")
+    var dec = Decider(), said = ""
+    player.onState = { if $0 != said { said = $0; print("player: \($0)"); fflush(stdout) } }
+    link.onLook = { pos, fb in
+        let found = rec.action(fb)
+        DispatchQueue.main.async { let (a, s) = dec.see(found, pos); player.update(action: a, swing: s, head: Double(pos[3] - 1500) / 200, body: Double(pos[2] - 1500) / 150, screen: Data(fb)) }
+    }
+    link.connect(args[2])
+    let t = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in link.submit(fb: [UInt8](repeating: 255, count: 1024), pos: [0, 9999, 0, 0], mode: .watch) }
+    RunLoop.main.run(until: Date().addingTimeInterval(12)); t.invalidate()
+    link.disconnect(wait: true)
+    exit(0)
+}
 if args.count == 3, args[1] == "--gametest" {
     let link = Link()
     var reports = 0

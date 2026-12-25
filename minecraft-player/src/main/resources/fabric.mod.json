@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1, "id": "eilikplayer", "version": "1.6.0", "name": "Eilik Player",
+  "description": "Your real Eilik desk robot gets its own player and its own blocks. Unofficial fan project.",
+  "authors": ["jdj212223-ctrl"], "license": "MIT", "environment": "*",
+  "contact": { "sources": "https://github.com/jdj212223-ctrl/eilik-playroom" },
+  "entrypoints": { "main": ["eilikplayer.EilikMod"], "client": ["eilikplayer.EilikClient"] },
+  "mixins": ["eilikplayer.mixins.json"],
+  "depends": { "fabricloader": ">=0.15.0", "minecraft": "~1.20.1", "java": ">=17", "fabric-api": "*" }
+}

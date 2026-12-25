@@ -1,0 +1,83 @@
+package eilikplayer;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+
+public class EilikTest implements FabricGameTest {
+    private static final String KEY = "0123456789abcdef0123456789abcdef";
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+
+    static CompletableFuture<HttpResponse<String>> mcp(String key, String body, String... more) {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + McpServer.PORT + "/mcp")).header("Authorization", "Bearer " + key).POST(HttpRequest.BodyPublishers.ofString(body));
+        if (more.length > 0) b.headers(more);
+        return HTTP.sendAsync(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+    static CompletableFuture<HttpResponse<String>> update(String action) {
+        return mcp(KEY, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"eilik_update\",\"arguments\":{\"action\":\"" + action + "\",\"swing\":true,\"head\":0.5,\"body\":9}}}");
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 600)
+    public void eilikPlays(GameTestHelper h) throws Exception {
+        Files.writeString(Path.of(System.getProperty("eilik.key")), KEY);
+        for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) h.setBlock(x, 1, z, Blocks.STONE);
+        BlockPos dance = new BlockPos(6, 2, 6), sleep = new BlockPos(1, 2, 6);
+        h.setBlock(dance, EilikMod.BLOCKS.get("dance")); h.setBlock(sleep, EilikMod.BLOCKS.get("sleep"));
+        var server = h.getLevel().getServer();
+        String[] problem = { null };
+        java.util.function.BiConsumer<Boolean, String> check = (ok, what) -> { EilikMod.LOG.info("{} {}", ok ? "PASS" : "FAIL", what); if (!ok && problem[0] == null) problem[0] = what; };
+
+        var alone = update("dance");
+        var wrongKey = mcp("f".repeat(32), "{}"); var site = mcp(KEY, "{}", "Origin", "https://evil.example"); var junk = mcp(KEY, "nope");
+        var list = mcp(KEY, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}"); var unknown = update("fly");
+        ServerPlayer[] person = { null };
+        h.runAfterDelay(20, () -> {
+            check.accept(alone.join().body().contains("Waiting for you"), "Eilik waits when nobody is in the world");
+            check.accept(wrongKey.join().statusCode() == 403, "wrong key is refused");
+            check.accept(site.join().statusCode() == 403, "websites are refused");
+            check.accept(junk.join().statusCode() == 400, "junk is refused");
+            check.accept(list.join().body().contains("eilik_update") && list.join().body().contains("magic"), "tools are listed");
+            check.accept(unknown.join().body().contains("\"isError\":true"), "unknown actions are refused");
+            person[0] = h.makeMockServerPlayerInLevel();
+            Vec3 at = h.absoluteVec(new Vec3(3.5, 2, 3.5)); person[0].teleportTo(at.x, at.y, at.z); person[0].setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            BlockPos p = h.absolutePos(dance);
+            person[0].gameMode.useItemOn(person[0], h.getLevel(), person[0].getMainHandItem(), InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(p), net.minecraft.core.Direction.UP, p, false));
+            check.accept(!h.getBlockState(dance).getValue(ActionBlock.POWERED), "a normal player can't use an Eilik block");
+        });
+        boolean[] danced = { false }, slept = { false }, wrong = { false }; Vec3[] start = { null }; double[] moved = { 0 };
+        for (int t = 30; t < 500; t += 10) { int now = t; h.runAfterDelay(t, () -> update(now < 200 ? "dance" : now < 330 ? "sleep" : "walk")); }
+        for (int t = 40; t < 500; t++) { int now = t; h.runAfterDelay(t, () -> {
+            boolean d = h.getBlockState(dance).getValue(ActionBlock.POWERED), s = h.getBlockState(sleep).getValue(ActionBlock.POWERED);
+            danced[0] |= d; slept[0] |= s; if (now < 200 && s) wrong[0] = true;
+            EilikPlayer e = EilikPlayer.find(server);
+            if (e != null && now == 335) start[0] = e.position();
+            if (e != null && start[0] != null) moved[0] = Math.max(moved[0], e.position().distanceTo(start[0]));
+            if (now == 100) { check.accept(e != null && e.level() == h.getLevel(), "Eilik's player joined"); check.accept(server.getPlayerList().getPlayers().contains(e), "Eilik is in the player list"); }
+            if (now == 320) check.accept(e != null && e.getPose() == net.minecraft.world.entity.Pose.SLEEPING, "Eilik lies down when the robot sleeps");
+        }); }
+        h.runAfterDelay(500, () -> {
+            check.accept(danced[0], "dancing used the Dance Block"); check.accept(slept[0], "sleeping used the Sleep Block"); check.accept(!wrong[0], "other blocks stayed off");
+            check.accept(moved[0] > 1.5, "Eilik walks (" + String.format("%.1f", moved[0]) + " blocks)");
+            check.accept(!h.getBlockState(dance).getValue(ActionBlock.POWERED), "the pulse ended");
+            mcp(KEY, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"eilik_leave\",\"arguments\":{}}}");
+        });
+        h.runAfterDelay(530, () -> {
+            check.accept(EilikPlayer.find(server) == null && h.getLevel().players().stream().noneMatch(p -> p instanceof EilikPlayer), "Eilik left cleanly");
+            server.getPlayerList().remove(person[0]);
+            if (problem[0] != null) h.fail(problem[0]); else h.succeed();
+        });
+    }
+}

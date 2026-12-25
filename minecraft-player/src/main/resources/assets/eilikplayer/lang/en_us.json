@@ -1,0 +1,17 @@
+{
+ "itemGroup.eilikplayer": "Eilik",
+ "block.eilikplayer.only_eilik": "Only Eilik can use this block",
+ "block.eilikplayer.walk_block": "Eilik Walk Block",
+ "block.eilikplayer.happy_block": "Eilik Happy Block",
+ "block.eilikplayer.angry_block": "Eilik Angry Block",
+ "block.eilikplayer.sad_block": "Eilik Sad Block",
+ "block.eilikplayer.dance_block": "Eilik Dance Block",
+ "block.eilikplayer.sleep_block": "Eilik Sleep Block",
+ "block.eilikplayer.love_block": "Eilik Love Block",
+ "block.eilikplayer.laugh_block": "Eilik Laugh Block",
+ "block.eilikplayer.shoot_block": "Eilik Shoot Block",
+ "block.eilikplayer.fish_block": "Eilik Fish Block",
+ "block.eilikplayer.gift_block": "Eilik Gift Block",
+ "block.eilikplayer.magic_block": "Eilik Magic Block",
+ "block.eilikplayer.friend_block": "Eilik Friend Block"
+}

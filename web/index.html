@@ -123,7 +123,11 @@ p{margin:8px 0;color:var(--soft)}
     <label class="check"><input type="checkbox" id="agentson">Let Minecraft and AI apps control Eilik</label>
     <p id="agentsay" role="status"></p>
     <p>Only programs on this Mac can connect, and websites are blocked. They can pick faces, words, moves and sounds. They can't change Eilik's software.</p>
-    <h2>Minecraft</h2>
+    <h2>Eilik plays Minecraft</h2>
+    <label class="check"><input type="checkbox" id="playon">Let Eilik be itself and play</label>
+    <p id="playsay" role="status"></p>
+    <p>Eilik runs itself, and its own player in your world does what it does. Dance on your desk, dance in the game. Needs the Eilik player mod for Fabric 1.20.1.</p>
+    <h2>Eilik reacts to Minecraft</h2>
     <p>Put the Eilik mod in your mods folder. Eilik then reacts when you get hurt, meet a creeper, level up, sleep and more.</p>
     <h2>Claude Code</h2><p>Paste this in Terminal once:</p><div class="cmd"><code id="cmd-claude"></code><button class="plain">Copy</button></div>
     <h2>Codex</h2><p>Paste this in Terminal once:</p><div class="cmd"><code id="cmd-codex"></code><button class="plain">Copy</button></div>
@@ -383,7 +387,7 @@ function drawBars(canvas){const c=canvas.getContext('2d'),f=new Uint8Array(meter
   for(let i=0;i<12;i++){const a=Math.floor(1.45**i),b=Math.max(a+1,Math.floor(1.45**(i+1)));let s=0;for(let j=a;j<b;j++)s=Math.max(s,f[j]||0);
     const h=Math.max(3,(s/255)**1.6*58);c.fillRect(5+i*10,H-3-h,7,h)}}
 function halt(){if(song.node){const n=song.node;song.node=null;n.onended=null;n.stop();n.disconnect()}}
-function start(at){stopGame();halt();audio();const n=ac.createBufferSource();n.buffer=song.buffer;n.connect(band);n.connect(meter);
+function start(at){if(playing)setPlay(false);stopGame();halt();audio();const n=ac.createBufferSource();n.buffer=song.buffer;n.connect(band);n.connect(meter);
   song.from=clamp(at,0,Math.max(0,song.buffer.duration-.05));song.started=ac.currentTime;song.node=n;n.onended=()=>{song.node=null;song.from=0;nextSong()};n.start(0,song.from);songUI()}
 function pauseSong(){song.from=songTime();halt();songUI()}
 function playSong(i){if(!songs[i])return;audio();halt();song.i=i;song.buffer=null;song.from=0;song.bpm=0;const id=++loadId;songUI();
@@ -453,7 +457,8 @@ const GAMES={
 };
 const armsUp=p=>[(1500-p[0])/330*(flip[0]?-1:1),(p[1]-1500)/330*(flip[1]?-1:1)].map(v=>clamp(v,-1,1));
 function gotArms(p){if(real)pulled+=[0,1].reduce((s,i)=>{const d=Math.abs(p[i]-real[i]);return s+(d>6?d:0)},0);real=p}
-function playGame(id){audio();pauseSong();stopShow();gameId=id;game=GAMES[id].make();real=null;pulled=0;document.activeElement?.blur();gameUI()}
+function setPlay(on){if(on&&!connected){$('playon').checked=false;return toast('Connect Eilik first')}if(on){stopGame();pauseSong();stopShow();guest=null}else look=null;playing=on;$('playon').checked=on;send({t:'play',on})}
+function playGame(id){if(playing)setPlay(false);audio();pauseSong();stopShow();gameId=id;game=GAMES[id].make();real=null;pulled=0;document.activeElement?.blur();gameUI()}
 function stopGame(){if(!game)return;game=null;gameId='';gameUI()}
 function gameUI(){$('gamelist').replaceChildren(...Object.entries(GAMES).map(([id,G])=>{const d=document.createElement('div');d.className='game';const c=screenCanvas(),x=c.getContext('2d',{willReadFrequently:true});
     x.fillStyle=x.strokeStyle='#fff';G.draw(x,{...G.make(),gap:.25,h:12,step:3,intro:0,s:[2,3]});paintBits(c,pack(c),[115,230,255]);
@@ -469,12 +474,14 @@ function gameTick(dt){
 /* ---------- Guests: a face and move that another program asked for, for a few seconds ---------- */
 let guest=null,agentsOn=false,appPath='';
 const has=(o,k)=>typeof k==='string'&&Object.hasOwn(o,k);
+let playing=false,look=null;
 function agent(path,body){
   const lists={eyes:EYES,mouth:MOUTHS,extra:EXTRAS,move:MOVES,sound:SFX},keys=k=>Object.keys(lists[k]).filter(x=>x!=='pose');
   if(guest&&performance.now()>guest.until)guest=null;
   const state=()=>({connected,preview:!connected,showing:guest?guest.from:'its own mood'});
   if(path==='/v1/status')return{...state(),eyes:keys('eyes'),mouth:keys('mouth'),extra:keys('extra'),move:keys('move'),sound:keys('sound')};
   if(path==='/v1/stop'){guest=null;return{ok:true,...state()}}
+  if(playing)return{error:'Eilik is running itself and playing Minecraft right now.'};
   if(game)return{error:'The user is playing a game on Eilik right now.'};
   if(song.node&&sound.motor)return{error:'Eilik is playing motor music right now.'};
   let a;try{a=JSON.parse(body)}catch{return{error:'That is not valid JSON.'}}
@@ -502,13 +509,13 @@ function tick(){
   const cur=guest||own();
   phase+=dt*cur.speed;
   const music=!!song.node,grooving=music&&sound.dance&&!guest;
-  if(game)gameTick(dt);else if(music&&sound.bars)drawBars(face);else drawFace(face,cur,now/1000);
-  if(guest&&(music&&sound.bars))drawFace(face,cur,now/1000);
+  if(playing&&look)paintBits(face,rotate(unb64(look.fb)));else if(game)gameTick(dt);else if(music&&sound.bars)drawBars(face);else drawFace(face,cur,now/1000);
+  if(guest&&!playing&&(music&&sound.bars))drawFace(face,cur,now/1000);
   if(music&&!seeking)$('seek').value=songTime()/song.buffer.duration;
   const fb=pack(face);paintBits(glow,fb,[115,230,255]);
   const motor=music&&sound.motor;
   if(motor){arm.used+=dt;if(arm.used>90){arm.used=0;pauseSong();toast('Resting the motors. Press Play again in half a minute.')}}else arm.used=Math.max(0,arm.used-dt*3);
-  if(game);else if(motor)pose=motorStep(dt);else{arm.p=0;
+  if(playing){if(look){const p=look.pos;pose=[(1880-p[0])/380,(p[1]-1188)/380,(p[2]-1500)/140,(p[3]-1500)/190].map(v=>clamp(v,-1,1))}}else if(game);else if(motor)pose=motorStep(dt);else{arm.p=0;
   const want=grooving?danceNow():MOVES[cur.move][1](phase,cur),amp=!grooving&&cur.move==='pose'?1:cur.big;
   pose=pose.map((v,i)=>{const g=clamp(want[i]*amp,-1,1);return v+clamp(g-v,-6*dt,6*dt)})}
   drawRobot(pose);
@@ -516,7 +523,7 @@ function tick(){
     // The arm on the left is motor 1. Its servo is mirrored, so up is the lower number.
     const pos=[1500-330*pose[0]*(flip[0]?-1:1),1500+330*pose[1]*(flip[1]?-1:1),1500+140*pose[2],1500+190*pose[3]].map(Math.round);
     const f=b64(rotate(fb)),q=pos.join();
-    if(game||f!==sentFB||q!==sentPos){send({t:'frame',fb:f,pos,mode:game?'game':motor?'tune':'pose'});sentFB=f;sentPos=q}
+    if(playing)send({t:'frame',fb:f,pos,mode:'watch'});else if(game||f!==sentFB||q!==sentPos){send({t:'frame',fb:f,pos,mode:game?'game':motor?'tune':'pose'});sentFB=f;sentPos=q}
   }
 }
 setInterval(tick,40);
@@ -534,7 +541,7 @@ picker('mouth',MOUTHS,k=>({...base(),mouth:k,size:.8}));
 picker('extra',EXTRAS,k=>({...base(),extra:k,size:.7}));
 picker('move',MOVES);picker('sfx',SFX);
 for(const b of $('sfx').children)b.onclick=()=>{edit({sound:b.dataset.k});SFX[b.dataset.k][1]()};
-function edit(o){stopGame();guest=null;Object.assign(cur,o);active=-1;stopShow();sync()}
+function edit(o){if(playing)setPlay(false);stopGame();guest=null;Object.assign(cur,o);active=-1;stopShow();sync()}
 function sync(){
   for(const id of['eyes','mouth','extra','move'])for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.k===cur[id]&&(id==='move'||cur.kind==='face'));
   for(const b of $('sfx').children)b.setAttribute('aria-pressed',b.dataset.k===cur.sound);
@@ -592,7 +599,7 @@ function renderMoods(){$('moods').replaceChildren(...moods.map((m,i)=>{
   x.onclick=()=>{moods.splice(i,1);if(active===i)active=-1;else if(active>i)active--;if(!moods.length)stopShow();renderMoods();store();
     toast(`Deleted ${m.name}`,()=>{moods.splice(i,0,m);active=-1;renderMoods();store()})};
   d.append(b,x);return d}));sync()}
-function pickMood(i,quiet){if(!moods[i])return;stopGame();guest=null;cur=structuredClone(moods[i]);active=i;sync();if(!['move','sound','games','agents'].includes(tab))openTab(cur.kind);if(!quiet)(SFX[cur.sound]||SFX.none)[1]();$('moods').children[i]?.scrollIntoView({block:'nearest',inline:'nearest'})}
+function pickMood(i,quiet){if(!moods[i])return;if(playing&&!quiet)setPlay(false);stopGame();guest=null;cur=structuredClone(moods[i]);active=i;sync();if(!['move','sound','games','agents'].includes(tab))openTab(cur.kind);if(!quiet)(SFX[cur.sound]||SFX.none)[1]();$('moods').children[i]?.scrollIntoView({block:'nearest',inline:'nearest'})}
 $('saveform').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim()||`Mood ${moods.length+1}`;
   moods.push({...structuredClone(cur),name});active=moods.length-1;$('name').value='';renderMoods();store();$('moods').lastChild.scrollIntoView();toast(`Saved ${name}`)};
 function stopShow(){showing=false;$('show').textContent='Play all moods'}
@@ -613,6 +620,7 @@ let toastTimer;function toast(msg,undo){const t=$('toast');t.replaceChildren(msg
   if(undo){const b=document.createElement('button');b.textContent='Undo';b.onclick=()=>{undo();t.hidden=true};t.append(b)}
   t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,undo?6000:3000)}
 
+$('playon').onchange=e=>setPlay(e.target.checked);
 $('agentson').onchange=e=>{setAgents(e.target.checked);store()};
 document.querySelectorAll('.cmd button').forEach(b=>b.onclick=()=>{send({t:'copy',text:b.previousElementSibling.textContent});toast('Copied')});
 
@@ -630,6 +638,8 @@ function fromMac(m){
   if(m.t==='app'){appPath=m.path;const q=`"${m.path}"`;$('cmd-claude').textContent=`claude mcp add --scope user eilik -- ${q} --mcp`;$('cmd-codex').textContent=`codex mcp add eilik -- ${q} --mcp`}
   if(m.t==='agentsOn')setAgents(true);
   if(m.t==='agents'){if(!m.on&&m.message){agentsOn=false;$('agentson').checked=false}agentSay(m.message)}
+  if(m.t==='look'&&playing)look=m;
+  if(m.t==='play'){if(!m.on&&playing){playing=false;look=null;$('playon').checked=false}$('playsay').textContent=m.message}
   if(m.t==='arms'&&game)gotArms(m.pos);
   if(m.t==='songs')addSongs(m.songs);
   if(m.t==='songData')gotSong(m.id,m.data?Uint8Array.from(atob(m.data),c=>c.charCodeAt(0)).buffer:null,m.error);
@@ -637,7 +647,7 @@ function fromMac(m){
     if(!ports.length)note("Eilik isn't showing up. Switch it on and plug it into this Mac with a USB cable that carries data, not a charge-only one.");
     else if(ports.length===1&&/eilik|energize/i.test(ports[0].name))join(ports[0].path);
     else note('Which one is Eilik?',ports)}}
-  if(m.t==='state'){trying=false;connected=m.state==='on';sentFB=sentPos='';usb();note(m.message)}
+  if(m.t==='state'){if(m.state!=='on'&&playing)setPlay(false);trying=false;connected=m.state==='on';sentFB=sentPos='';usb();note(m.message)}
   if(m.t==='toast')toast(m.message)}
 window.fromMac=fromMac;
 openTab('face');tools();usb();renderMoods();soundUI();gameUI();send({t:'ready'});

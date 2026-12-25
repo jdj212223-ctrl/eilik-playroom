@@ -1,0 +1,10 @@
+{
+ "variants": {
+  "powered=false": {
+   "model": "eilikplayer:block/love_block"
+  },
+  "powered=true": {
+   "model": "eilikplayer:block/love_block_on"
+  }
+ }
+}
