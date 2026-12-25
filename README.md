@@ -1,5 +1,7 @@
 # Eilik Playroom
 
+**[Website](https://jdj212223-ctrl.github.io/eilik-playroom/)** with a demo you can try without a robot.
+
 An easy Mac app for customizing the Eilik desk robot. Pick a face, pick a move, and Eilik does it live over USB.
 
 This is an unofficial fan project. It is not made, approved or supported by Energize Lab, and you use it at your own risk.
