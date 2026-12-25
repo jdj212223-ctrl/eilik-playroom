@@ -147,9 +147,11 @@ final class EilikPlayer {
     }
 
     /// Main thread only. Skips a turn while the last one is still on its way.
-    func update(action: String, swing: Bool, head: Double, body: Double, screen: Data) {
+    func update(action: String, swing: Bool, head: Double, body: Double, screen: Data?) {
         guard !busy else { return }
-        call("eilik_update", ["action": action, "swing": swing, "head": head, "body": body, "screen": screen.base64EncodedString()])
+        var a: [String: Any] = ["action": action, "swing": swing, "head": head, "body": body]
+        if let screen { a["screen"] = screen.base64EncodedString() }
+        call("eilik_update", a)
     }
     func leave() { joined = false; call("eilik_leave", [:]) }
 
@@ -170,5 +172,102 @@ final class EilikPlayer {
             self.joined = res != nil && res?["isError"] as? Bool != true
             self.onState?(self.joined ? "Eilik is playing: \(text)" : text)
         }.resume()
+    }
+}
+
+// MARK: - Playing
+
+/// Eilik plays Minecraft in three steps:
+/// waiting: the app leaves Eilik completely alone and only checks whether Minecraft is there.
+/// joining: Eilik holds still with a calm face, on purpose, so nothing glitches while its player joins.
+/// playing: Eilik runs itself, and the app looks now and then so the player can do the same.
+/// Everything here happens on the main thread.
+final class PlaySession {
+    enum Phase: String { case waiting, joining, playing }
+    private let link: Link, player: EilikPlayer, recognizer: Recognizer
+    private var decider = Decider(), heartbeat: Timer?, lastNews: (() -> Void)?, lastLook = 0.0, stuck = 0, failed = 0, joinedAt = 0.0, ready = false, said = ""
+    private(set) var on = false, phase = Phase.waiting
+    var calmTime = 2.5
+    /// (still on, phase, message)
+    var onChange: ((Bool, Phase, String) -> Void)?
+    var onLook: (([Int], [UInt8], String) -> Void)?
+
+    init(link: Link, player: EilikPlayer, recognizer: Recognizer) {
+        self.link = link; self.player = player; self.recognizer = recognizer
+        player.onState = { [weak self] in self?.answered($0) }
+        link.onLook = { [weak self] pos, fb in
+            guard let self else { return }
+            let found = self.recognizer.action(fb)
+            DispatchQueue.main.async { self.saw(pos, fb, found) }
+        }
+        link.onMoved = { [weak self] in DispatchQueue.main.async { self?.stuck = 0 } }
+        link.onStill = { [weak self] in DispatchQueue.main.async { self?.stoodStill() } }
+    }
+
+    /// What the motors and screen should be doing right now.
+    var mode: MotorMode { phase == .waiting ? .free : phase == .joining ? .pose : .watch }
+
+    func start() {
+        guard !on else { return }
+        on = true; ready = false; failed = 0; stuck = 0; go(.waiting, "Learning Eilik's faces…")
+        heartbeat = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.beat() }
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let ok = recognizer.count > 0 || recognizer.load()
+            DispatchQueue.main.async { [self] in
+                guard on else { return }                // switched off again meanwhile
+                guard ok else { return stop("Install the official EnergizeLab app in Applications first. Eilik's faces are recognized with it.") }
+                ready = true
+                if phase == .waiting { go(.waiting, "Waiting for Minecraft. Open a world with the Eilik player mod.") }
+            }
+        }
+    }
+
+    func stop(_ why: String = "") {
+        guard on else { return }
+        on = false; heartbeat?.invalidate(); lastNews = nil; phase = .waiting
+        player.leave()
+        onChange?(false, .waiting, why)
+    }
+
+    private func go(_ p: Phase, _ message: String) { phase = p; said = message; onChange?(true, p, message) }
+
+    private func beat() {
+        guard on, ready else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        switch phase {
+        case .waiting: player.update(action: "walk", swing: false, head: 0, body: 0, screen: nil)        // the player joins when this works
+        case .joining:
+            player.update(action: "walk", swing: false, head: 0, body: 0, screen: nil)
+            if now - joinedAt >= calmTime { decider = Decider(); lastNews = nil; stuck = 0; lastLook = now; go(.playing, "Eilik is playing") }
+        case .playing: if now - lastLook > 0.9 { if let lastNews { lastNews() } else { player.update(action: "walk", swing: false, head: 0, body: 0, screen: nil) } }
+        }
+    }
+
+    private func answered(_ message: String) {
+        guard on, ready else { return }
+        if player.joined {
+            failed = 0
+            if phase == .waiting { joinedAt = ProcessInfo.processInfo.systemUptime; go(.joining, "Eilik is joining your world. Holding still for a moment.") }
+            else if phase == .playing, message != said { go(.playing, message) }
+        } else {
+            failed += 1
+            // One missed answer is nothing. After a few, the world is gone and Eilik is left alone again.
+            if phase == .waiting || failed >= 4 { if phase != .waiting || message != said { go(.waiting, message) } }
+        }
+    }
+
+    private func saw(_ pos: [Int], _ fb: [UInt8], _ found: String?) {
+        guard on, phase == .playing else { return }
+        let (action, swing) = decider.see(found, pos), head = Double(pos[3] - 1500) / 200, body = Double(pos[2] - 1500) / 150
+        lastLook = ProcessInfo.processInfo.systemUptime
+        lastNews = { [weak self] in self?.player.update(action: action, swing: false, head: head, body: body, screen: Data(fb)) }
+        onLook?(pos, fb, action)
+        player.update(action: action, swing: swing, head: head, body: body, screen: Data(fb))
+    }
+
+    private func stoodStill() {
+        guard on, phase == .playing else { return }
+        stuck += 1
+        if stuck >= 4 { stop("Stopped, because Eilik kept showing the same face. If it stays like that, unplug it and plug it in again.") }
     }
 }

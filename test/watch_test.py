@@ -16,25 +16,28 @@ def group(g):       # all animations of one group that use the known picture for
     return [x for i in files if bz2.decompress(open(E + i, "rb").read())[4] == 0 for x in faces(i)]
 dance, fish = faces("6/07/05/01"), group("4/09")[60:]
 got, keys = [], set()
+START = 6                         # the pretend Minecraft opens its world this many seconds in
 class Game(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_POST(self):
-        m = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); a = m["params"]["arguments"]; got.append(a); keys.add(self.headers["Authorization"])
-        d = json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": a["action"]}], "isError": False}}).encode()
+        m = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); a = m["params"]["arguments"]; keys.add(self.headers["Authorization"])
+        bad_ = m["params"]["name"] == "eilik_update" and (t0 is None or time.time() - t0 < START)
+        if m["params"]["name"] == "eilik_update" and not bad_: got.append(a)
+        d = json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": "Waiting for you to join the world." if bad_ else a.get("action", "left")}], "isError": bad_}}).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
 g = http.server.HTTPServer(("127.0.0.1", 0), Game); threading.Thread(target=g.serve_forever, daemon=True).start()
 m, s = pty.openpty(); tty.setraw(m); tty.setraw(s)
 p = subprocess.Popen([sys.argv[1], "--watchtest", os.ttyname(s), str(g.server_port)], stdout=subprocess.PIPE, text=True)
 cmds, buf, t0, bad, looks = {}, b"", None, [], []
-free, shown = True, None          # like the real robot: looking holds the face until it is let go again
+times = []; free, shown = True, None          # like the real robot: looking holds the face until it is let go again
 while p.poll() is None:
     if not select.select([m], [], [], 0.05)[0]: continue
     buf += os.read(m, 4096)
     while len(buf) >= 5 and len(buf) >= (n := struct.unpack("<H", buf[3:5])[0] + 3):
         f, buf = buf[:n], buf[n:]; c = f[5]; cmds[c] = cmds.get(c, 0) + 1; t0 = t0 or time.time(); t = time.time() - t0
-        k = int(t / 0.04)
+        k = int(t / 0.04); times.append((t, c, f[6:-1]))
         if c == 0xA3: looks.append(t)
-        if free or shown is None: shown = dance[k % len(dance)] if t < 8 else fish[k % len(fish)] if t < 16 else fish[0]      # at the end Eilik really stands still
+        if free or shown is None: shown = dance[k % len(dance)] if t < 18 else fish[k % len(fish)] if t < 26 else fish[0]      # at the end Eilik really stands still
         if c in (0xA1, 0xA3): free = False
         if c == 0xA6: free = True
         last = c
@@ -49,15 +52,19 @@ def check(n, ok, info=""):
     print("PASS" if ok else "FAIL", n, "" if ok else info)
     if not ok: bad.append(n)
 check("doesn't crash while still learning the faces", not crashed, f"ended with {p.returncode}")
-check("only reads, and lets go after every look", set(cmds) == {1, 0xA1, 0xA3, 0xA6} and cmds[0xA6] >= cmds[0xA3] + 2, {hex(k): v for k, v in cmds.items()})
+joining = [t for t, c, d in times if c == 0xA4]
+check("leaves Eilik alone while waiting for Minecraft", joining and not [c for t, c, d in times if .7 < t < min(joining) - .05], [(round(t, 1), hex(c)) for t, c, d in times if .7 < t < 5][:6])
+check("holds a calm face while joining", joining and START - .1 < min(joining) and 1.5 < max(joining) - min(joining) < 4 and {d for t, c, d in times if c == 0xA4} == {b"\x3c" * 1024}, joining and (min(joining), max(joining)))
+check("then only looks, and lets go after every look", not [c for t, c, d in times if t > max(joining) + .3 and c not in (0xA1, 0xA3, 0xA6)] and cmds[0xA6] >= cmds[0xA3] + 2, {hex(k): v for k, v in cmds.items()})
+check("uses only safe commands", set(cmds) <= {1, 0xA1, 0xA2, 0xA3, 0xA4, 0xA6}, cmds)
 check("lets go at the very end", last == 0xA6, hex(last))
-gaps = [b - a for a, b in zip(looks, looks[1:])]
+gaps = [b - a for a, b in zip(looks, looks[1:])] or [0]
 check("looks calmly", min(gaps) > 0.4, min(gaps))
-check("leaves a motionless Eilik alone for a while", max(gaps) > 1.9 and "still 0" not in out, max(gaps))
+check("leaves a motionless Eilik alone for a while", max(gaps) > 1.9, max(gaps))
 check("knows a dance from fishing", "dance" in order and "fish" in order and order.index("dance") < order.index("fish"), order)
 check("doesn't flicker", len(order) <= 6, order)
 check("notices the arms", any(a["swing"] for a in got) and not all(a["swing"] for a in got))
-check("passes the head and the real screen on", all(abs(a["head"] - .5) < .01 for a in got) and len({a["screen"] for a in got}) > 5 and all(len(base64.b64decode(a["screen"])) == 1024 for a in got))
+check("passes the head and the real screen on", len({a["screen"] for a in got if "screen" in a}) > 5 and all(abs(a["head"] - .5) < .01 and len(base64.b64decode(a["screen"])) == 1024 for a in got if "screen" in a))
 check("uses a long key", len(keys) == 1 and len(next(iter(keys))) > 40)
-print("  ", next((l for l in out.split("\n") if "learned" in l), "never finished learning"), "| actions:", order, "| updates:", len(got))
+print("  ", " / ".join(out.strip().split("\n")), "| actions:", order, "| updates:", len(got))
 print("ALL PASS" if not bad else "FAILED"); sys.exit(bool(bad))
