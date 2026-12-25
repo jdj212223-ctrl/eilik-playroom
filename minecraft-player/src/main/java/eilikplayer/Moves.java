@@ -26,7 +26,7 @@ public final class Moves {
     public static final List<String> ACTIONS = List.of("walk", "happy", "angry", "sad", "dance", "sleep", "love", "laugh", "shoot", "fish", "gift", "magic", "friend");
     private final EilikPlayer me;
     private String was = "";
-    private int since, nextGift;
+    private int since, nextGift, fear;
     private float way;
     private BlockPos goal;
 
@@ -57,6 +57,25 @@ public final class Moves {
             return;
         }
         if (me.distanceToSqr(friend) > 40 * 40) { me.goTo(friend); return; }
+
+        boolean falling = !me.onGround() && !me.isInWater() && me.getDeltaMovement().y < -0.6;       // a jump never gets this fast
+        LivingEntity danger = a.equals("angry") || a.equals("shoot") ? null : enemy(5);                // then it fights instead
+        if (falling || danger != null) fear = 20; else if (fear > 0) fear--;
+        Screen.scared(fear > 0);
+        if (falling) {                          // like the real one when it is lifted up
+            if (since % 3 == 0) me.swing(since % 6 == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND, true);
+            turn(me.getYRot() + (since % 2 == 0 ? 14 : -14), 40);
+            if (since % 4 == 0) l.sendParticles(ParticleTypes.SPLASH, me.getX(), me.getY() + 2, me.getZ(), 4, 0.3, 0.2, 0.3, 0.1);
+            return;
+        }
+        if (danger != null) {                   // runs, towards its friend when that is the safe way
+            goal = null;
+            Vec3 away = me.position().subtract(danger.position()).normalize(), home = friend.position().subtract(me.position());
+            if (home.lengthSqr() > 4 && home.normalize().dot(away) > -0.2) away = away.add(home.normalize());
+            walk(yawTo(me.position().add(away)), 1); me.setSprinting(true);
+            if (since % 5 == 0) l.sendParticles(ParticleTypes.SPLASH, me.getX(), me.getY() + 2, me.getZ(), 3, 0.3, 0.1, 0.3, 0.1);
+            return;
+        }
 
         if (me.swing) {                         // the real arm just moved
             me.swing = false;

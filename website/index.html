@@ -131,7 +131,7 @@ footer a{color:#fff}
 <section class="band" id="features"><div class="in two">
   <div><h2>Everything about Eilik, in a few clicks</h2><p class="lead" style="margin-top:18px">No timeline and no motor numbers. You see each change on screen while the robot does it.</p></div>
   <dl>
-    <div><dt>Faces</dt><dd>Mix 12 kinds of eyes, 8 mouths and extras like glasses and whiskers. Or draw your own face, use a picture, or write a message.</dd></div>
+    <div><dt>Faces</dt><dd>Mix 13 kinds of eyes, 9 mouths and extras like glasses and whiskers. Or draw your own face, use a picture, or write a message.</dd></div>
     <div><dt>Moves</dt><dd>Wave, dance, hug, march and more. Set how fast and how big, or make your own pose.</dd></div>
     <div><dt>Music</dt><dd>Add your own songs. The app finds the beat, and Eilik dances to it while the song plays on your Mac.</dd></div>
     <div><dt>Motor music</dt><dd>Eilik's arms can whir the tune: faster for high notes, slower for low ones.</dd></div>
@@ -200,10 +200,10 @@ footer a{color:#fff}
 <script>
 {
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
-const MOODS=[['Hello',{mouth:'smile',move:'wave'}],['Party',{eyes:'star',mouth:'open',move:'dance',speed:1.2,big:1}],['In love',{eyes:'love',mouth:'smile',extra:'blush',move:'hug'}],['Grumpy',{eyes:'angry',mouth:'frown',move:'no'}],['Kitty',{eyes:'cat',mouth:'cat',extra:'whiskers',move:'wiggle',speed:.7}],['Nap time',{eyes:'sleepy',extra:'zzz',move:'breathe',speed:.6}]];
+const MOODS=[['Hello',{mouth:'smile',move:'wave'}],['Party',{eyes:'star',mouth:'open',move:'dance',speed:1.2,big:1}],['In love',{eyes:'love',mouth:'smile',extra:'blush',move:'hug'}],['Grumpy',{eyes:'angry',mouth:'frown',move:'no'}],['Scared',{eyes:'scared',mouth:'wobble',move:'panic'}],['Kitty',{eyes:'cat',mouth:'cat',extra:'whiskers',move:'wiggle',speed:.7}],['Nap time',{eyes:'sleepy',extra:'zzz',move:'breathe',speed:.6}]];
 let mood={...base(),...MOODS[0][1]},phase=0,pose=[0,0,0,0],last=performance.now();
 MOODS.forEach(([name,m],i)=>{const b=document.createElement('button');b.textContent=name;b.setAttribute('aria-pressed',i===0);b.onclick=()=>{mood={...base(),...m};for(const x of $('moods').children)x.setAttribute('aria-pressed',x===b);if(calm)paint(1.2)};$('moods').append(b)});
-for(const k in EYES){const c=screenCanvas();drawFace(c,{...base(),eyes:k,mouth:['smile','none','open','smile','open','frown','frown','none','tongue','o','flat','cat'][Object.keys(EYES).indexOf(k)],size:.85},0);paintBits(c,pack(c),[115,230,255]);$('faces').append(c)}
+const STRIP=Object.keys(EYES).filter(k=>k!=='wink');for(const k of STRIP){const c=screenCanvas();drawFace(c,{...base(),eyes:k,mouth:['smile','none','open','smile','open','frown','frown','none','tongue','o','flat','cat'][STRIP.indexOf(k)],size:.85},0);paintBits(c,pack(c),[115,230,255]);$('faces').append(c)}
 function paint(t){drawFace(face,mood,t);paintBits(glow,pack(face),[115,230,255]);const w=MOVES[mood.move][1](calm?.2:phase,mood);pose=calm?w.map(v=>v*mood.big):pose.map((v,i)=>v+clamp(w[i]*mood.big-v,-.2,.2));drawRobot(pose)}
 const G=GAMES.climb,gc=$('climb').getContext('2d',{willReadFrequently:true});let g=G.make();
 function play(dt){const pull=calm?0:g.t<14?27:6;G.run(g,dt,{pull});if(g.dead>4)g=G.make();gc.setTransform(1,0,0,1,0,0);gc.fillStyle='#000';gc.fillRect(0,0,W,H);gc.fillStyle=gc.strokeStyle='#fff';G.draw(gc,g);paintBits($('climb'),pack($('climb')),[115,230,255])}

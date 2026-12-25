@@ -110,14 +110,14 @@ func runMCP(port: UInt16 = agentPort) -> Never {
     let names = { (s: String) in ["type": "string", "description": s] as [String: Any] }
     let joint: [String: Any] = ["type": "number", "minimum": -1, "maximum": 1]
     let act: [String: Any] = ["type": "object", "properties": [
-        "eyes": names("Eye style, for example happy, sad, angry, love, star, sleepy. eilik_status lists them all."),
-        "mouth": names("Mouth style, for example smile, open, frown, o, none."),
+        "eyes": names("Eye style, for example happy, sad, angry, scared, love, star, sleepy. eilik_status lists them all."),
+        "mouth": names("Mouth style, for example smile, open, frown, wobble, o, none."),
         "extra": names("Extra on the face, for example glasses, blush, tear, zzz, none."),
         "words": names("Text to show instead of a face, up to 60 characters. Long text scrolls."),
         "drawing": ["type": "array", "items": ["type": "string"], "description": "Your own picture instead of a face: up to 64 rows of up to 128 characters, # for lit and . for dark. 32 by 16 works well."],
-        "move": names("How the body moves, for example wave, dance, cheer, no, look, hug, shy, wiggle, still."),
+        "move": names("How the body moves, for example wave, dance, cheer, panic, no, look, hug, shy, wiggle, still."),
         "pose": ["type": "object", "description": "Hold a pose instead of a move. Arms: -1 down, 1 up. Body and head: -1 to 1, turning.", "properties": ["left_arm": joint, "right_arm": joint, "body": joint, "head": joint]],
-        "sound": names("Sound effect from the Mac, for example hello, giggle, tada, grumpy, sad, meow, boing."),
+        "sound": names("Sound effect from the Mac, for example hello, giggle, tada, grumpy, sad, scream, meow, boing."),
         "speed": ["type": "number", "minimum": 0.4, "maximum": 1.8],
         "seconds": ["type": "number", "minimum": 1, "maximum": 60, "description": "How long before Eilik goes back to its own mood. Default 5."]
     ]]

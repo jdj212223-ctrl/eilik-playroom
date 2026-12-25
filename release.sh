@@ -37,4 +37,4 @@ printf '%s\n\n%s\n' "$1" "**Opening it:** you need an Apple silicon Mac with mac
 
 This is an unofficial fan project, not made or supported by Energize Lab." > "$WORK/notes.md"
 git push -q origin main
-gh release create "v$V" "$ZIP" "$WORK"/src/minecraft-mod/build/*.jar "$WORK"/src/minecraft-player/build/libs/eilik-player-fabric-1.20.1-1.6.5.jar --target "$(git rev-parse HEAD)" --title "Eilik Playroom $V" --notes-file "$WORK/notes.md"
+gh release create "v$V" "$ZIP" "$WORK"/src/minecraft-mod/build/*.jar "$WORK"/src/minecraft-player/build/libs/eilik-player-fabric-1.20.1-1.6.6.jar --target "$(git rev-parse HEAD)" --title "Eilik Playroom $V" --notes-file "$WORK/notes.md"

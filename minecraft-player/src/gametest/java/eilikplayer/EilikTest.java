@@ -59,6 +59,7 @@ public class EilikTest implements FabricGameTest {
             person[0].gameMode.useItemOn(person[0], h.getLevel(), person[0].getMainHandItem(), InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(p), net.minecraft.core.Direction.UP, p, false));
             check.accept(!h.getBlockState(dance).getValue(ActionBlock.POWERED), "a normal player can't use an Eilik block");
         });
+        net.minecraft.world.entity.monster.Zombie[] zombie = { null }; boolean[] feared = { false }, fell = { false }; double[] ran = { 0 };
         boolean[] danced = { false }, slept = { false }, wrong = { false }; Vec3[] start = { null }; double[] moved = { 0 };
         for (int t = 30; t < 500; t += 10) { int now = t; h.runAfterDelay(t, () -> update(now < 200 ? "dance" : now < 330 ? "sleep" : "walk")); }
         for (int t = 40; t < 500; t++) { int now = t; h.runAfterDelay(t, () -> {
@@ -68,6 +69,13 @@ public class EilikTest implements FabricGameTest {
             if (e != null && now == 335) start[0] = e.position();
             if (e != null && start[0] != null) moved[0] = Math.max(moved[0], e.position().distanceTo(start[0]));
             if (now == 100) { check.accept(e != null && e.level() == h.getLevel(), "Eilik's player joined"); check.accept(server.getPlayerList().getPlayers().contains(e), "Eilik is in the player list"); }
+            if (now == 340) check.accept(!Screen.scared(), "Eilik isn't scared for no reason");
+            if (now == 345 && e != null) { zombie[0] = h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.ZOMBIE, new BlockPos(1, 2, 1)); zombie[0].setInvulnerable(true); Vec3 z = zombie[0].position(); e.teleportTo(z.x + 2, z.y, z.z + 2); }
+            if (e != null && now > 345 && now < 385) { feared[0] |= Screen.scared(); ran[0] = Math.max(ran[0], e.distanceTo(zombie[0])); }
+            if (now == 385) { check.accept(feared[0], "Eilik is scared of a zombie"); check.accept(ran[0] > 4, "and runs away (" + String.format("%.1f", ran[0]) + " blocks)"); zombie[0].discard(); }
+            if (now == 415 && e != null) { check.accept(!Screen.scared(), "Eilik calms down"); e.teleportTo(e.getX(), e.getY() + 25, e.getZ()); }
+            if (now > 415 && now < 438) fell[0] |= Screen.scared();
+            if (now == 438) check.accept(fell[0], "Eilik panics when it falls");
             if (now == 440 && e != null) { e.setInvulnerable(false); e.kill(); }
             if (now == 490) check.accept(e != null && e.isAlive(), "Eilik comes back after dying");
             if (now == 320) check.accept(e != null && e.getPose() == net.minecraft.world.entity.Pose.SLEEPING, "Eilik lies down when the robot sleeps");

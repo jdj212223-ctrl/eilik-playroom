@@ -18,7 +18,7 @@ public final class EilikClient implements ClientModInitializer {
             if (texture == null) { texture = new DynamicTexture(64 * K, 64 * K, true); mc.getTextureManager().register(SKIN, texture); }
             if (drawn == Screen.version) return;
             drawn = Screen.version;
-            draw(texture.getPixels(), Screen.dots);
+            draw(texture.getPixels(), Screen.shown());
             texture.upload();
         });
     }

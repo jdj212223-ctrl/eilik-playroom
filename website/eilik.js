@@ -19,6 +19,7 @@ const EYES={
   sleepy:['Sleepy',c=>line(c,5,()=>c.arc(0,-4,11,Math.PI*.12,Math.PI*.88))],
   wink:['Wink',(c,s)=>s<0?rr(c,-9,-13,18,26,9):line(c,5,()=>{c.moveTo(-10,0);c.lineTo(10,0)})],
   dizzy:['Dizzy',c=>line(c,4,()=>{c.moveTo(-9,-9);c.lineTo(9,9);c.moveTo(9,-9);c.lineTo(-9,9)})],
+  scared:['Scared',c=>{c.beginPath();c.arc(0,0,14,0,TAU);c.fill();cut(c,()=>{c.beginPath();c.arc(0,0,11.5,0,TAU);c.fill()});c.beginPath();c.arc(0,1,3.4,0,TAU);c.fill()}],
   robot:['Robot',c=>rr(c,-12,-9,24,18,2)],
   cat:['Cat',c=>{c.beginPath();c.ellipse(0,0,14,12,0,0,TAU);c.fill();cut(c,()=>{c.beginPath();c.ellipse(0,0,3,10,0,0,TAU);c.fill()})}]
 };
@@ -28,6 +29,7 @@ const MOUTHS={
   open:['Laugh',c=>{c.beginPath();c.arc(0,-3,9,0,Math.PI);c.fill()}],
   frown:['Frown',c=>line(c,3,()=>c.arc(0,9,8,Math.PI*1.18,Math.PI*1.82))],
   o:['Ooh',c=>line(c,3,()=>c.ellipse(0,1,4,5,0,0,TAU))],
+  wobble:['Wobbly',c=>line(c,3,()=>{c.moveTo(-14,1);for(let x=-14;x<=14;x++)c.lineTo(x,1+Math.sin(x*.9)*3)})],
   flat:['Flat',c=>line(c,3,()=>{c.moveTo(-7,1);c.lineTo(7,1)})],
   cat:['Cat',c=>line(c,2.5,()=>{c.arc(-5,-1,5,0,Math.PI);c.moveTo(10,-1);c.arc(5,-1,5,0,Math.PI)})],
   tongue:['Tongue',c=>{line(c,3,()=>{c.moveTo(-10,-2);c.lineTo(10,-2)});rr(c,0,-1,8,9,4)}]
@@ -56,6 +58,7 @@ const MOVES={
   hug:['Hug',t=>[.45+S(t,.35)*.35,.45+S(t,.35)*.35,S(t,.18)*.3,.2]],
   shy:['Shy',t=>[-.5,-.5,.5+S(t,.3)*.2,-.8+S(t,.4)*.12]],
   wiggle:['Wiggle',t=>[S(t,1.4)*.3,S(t,1.4)*.3,S(t,1.4)*.8,-S(t,1.4)*.4]],
+  panic:['Panic',t=>[.7+S(t,2.6)*.3,.7-S(t,2.6)*.3,S(t,1.7)*.6,-S(t,2.1)*.7]],
   pose:['My pose',(t,m)=>m.pose]
 };
 

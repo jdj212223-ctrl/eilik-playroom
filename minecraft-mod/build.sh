@@ -9,5 +9,5 @@ javac --release 17 -Xlint:-options -cp "$B/stubs" -d "$B/out" src/eilikmod/*.jav
 javac --release 17 -cp "$B/out" -d "$B/test" test/eilikmod/ReactionsTest.java
 java -cp "$B/out:$B/test" eilikmod.ReactionsTest
 cp -R resources/. "$B/out/"
-jar --create --file build/eilik-minecraft-1.5.0.jar -C "$B/out" .
-echo "Built minecraft-mod/build/eilik-minecraft-1.5.0.jar"
+jar --create --file build/eilik-minecraft-1.6.6.jar -C "$B/out" .
+echo "Built minecraft-mod/build/eilik-minecraft-1.6.6.jar"

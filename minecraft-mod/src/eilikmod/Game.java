@@ -71,10 +71,11 @@ public final class Game {
         s.level = experienceLevel.getInt(p);
         s.food = (int) getFoodLevel.invoke(getFoodData.invoke(p));
         double x = (double) getX.invoke(p), y = (double) getY.invoke(p), z = (double) getZ.invoke(p);
+        s.y = y;
         for (Object e : (Iterable<?>) entities.invoke(w)) {
             if (!enemy.isInstance(e)) continue;
             double dx = (double) getX.invoke(e) - x, dy = (double) getY.invoke(e) - y, dz = (double) getZ.invoke(e) - z, d = dx * dx + dy * dy + dz * dz;
-            if (d < 100) s.monsterNear = true;
+            if (d < 64) s.monsterNear = true;
             if (d < 64 && creeper.isInstance(e) && (int) getSwellDir.invoke(e) > 0) s.creeperHissing = true;
         }
         return s;

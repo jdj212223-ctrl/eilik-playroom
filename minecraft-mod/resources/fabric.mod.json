@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1, "id": "eilik", "version": "1.5.0", "name": "Eilik for Minecraft",
+  "schemaVersion": 1, "id": "eilik", "version": "1.6.6", "name": "Eilik for Minecraft",
   "description": "Your Eilik desk robot reacts to your game, through the Eilik Playroom app for Mac. Unofficial fan project.",
   "authors": ["jdj212223-ctrl"], "license": "MIT", "environment": "client",
   "contact": { "sources": "https://github.com/jdj212223-ctrl/eilik-playroom" },

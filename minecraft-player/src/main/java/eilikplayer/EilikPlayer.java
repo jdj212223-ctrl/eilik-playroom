@@ -43,6 +43,7 @@ public final class EilikPlayer extends ServerPlayer {
 
     public static void leave(MinecraftServer s) {
         EilikPlayer e = find(s);
+        Screen.scared(false);
         if (e != null) e.connection.onDisconnect(net.minecraft.network.chat.Component.literal("Eilik stopped playing"));
     }
 
