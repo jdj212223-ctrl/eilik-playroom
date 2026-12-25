@@ -19,11 +19,12 @@ APP="$WORK/src/Eilik Playroom.app"
 BIN="$APP/Contents/MacOS/EilikPlayroom"
 codesign --verify --strict "$APP"
 
-python3 -B test/fake_eilik.py "$BIN" & A=$!
+# This one checks motor timing, so nothing else runs beside it.
+python3 -B test/fake_eilik.py "$BIN" || { echo "Tests failed. Nothing was released."; exit 1; }
 node test/tune_test.js & E=$!
 python3 -B test/agents_test.py "$BIN" & F=$!
 "$WORK/src/minecraft-mod/build.sh" & G=$!
-OK=1; for p in $A $E $F $G; do wait $p || OK=0; done
+OK=1; for p in $E $F $G; do wait $p || OK=0; done
 [ $OK = 1 ] || { echo "Tests failed. Nothing was released."; exit 1; }
 
 ZIP="$WORK/Eilik-Playroom-$V.zip"
