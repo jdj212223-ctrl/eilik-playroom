@@ -47,6 +47,8 @@ public class EilikTest implements FabricGameTest {
         h.runAfterDelay(20, () -> {
             check.accept(alone.join().body().contains("Waiting for you"), "Eilik waits when nobody is in the world");
             check.accept(wrongKey.join().statusCode() == 403, "wrong key is refused");
+            var places = McpServer.keyPlaces(null, "/Launcher/home", "alex");
+            check.accept(places.size() == 2 && places.get(1).startsWith("/Users/alex/Library") && McpServer.keyPlaces(null, "/Users/alex", "alex").size() == 1, "the key is also looked for in the real home folder");
             check.accept(site.join().statusCode() == 403, "websites are refused");
             check.accept(junk.join().statusCode() == 400, "junk is refused");
             check.accept(list.join().body().contains("eilik_update") && list.join().body().contains("magic"), "tools are listed");

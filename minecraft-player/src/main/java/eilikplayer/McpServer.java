@@ -26,7 +26,14 @@ import net.minecraft.server.MinecraftServer;
  */
 public final class McpServer {
     public static final int PORT = Integer.getInteger("eilik.mcpPort", 47832);
-    private static final Path KEY = Path.of(System.getProperty("eilik.key", System.getProperty("user.home") + "/Library/Application Support/Eilik Playroom/minecraft.key"));
+    private static final String KEY = "/Library/Application Support/Eilik Playroom/minecraft.key";
+    private static boolean warned;
+
+    /** Where the key can be. Some launchers give the game its own home folder, so the Mac user's real one is tried too. */
+    static java.util.List<Path> keyPlaces(String set, String home, String user) {
+        if (set != null) return java.util.List.of(Path.of(set));
+        return java.util.stream.Stream.of(home + KEY, "/Users/" + user + KEY).distinct().map(Path::of).toList();
+    }
     private final MinecraftServer game;
     private HttpServer http;
     private ExecutorService pool;
@@ -50,10 +57,16 @@ public final class McpServer {
         if (x.getRequestHeaders().containsKey("Origin")) return false;          // web pages
         String host = x.getRequestHeaders().getFirst("Host"), auth = x.getRequestHeaders().getFirst("Authorization");
         if (host == null || !host.startsWith("127.0.0.1:") || auth == null) return false;
-        try {
-            String key = Files.readString(KEY).trim();
-            return key.length() >= 32 && MessageDigest.isEqual(("Bearer " + key).getBytes(StandardCharsets.UTF_8), auth.getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) { return false; }
+        boolean found = false;
+        for (Path p : keyPlaces(System.getProperty("eilik.key"), System.getProperty("user.home"), System.getProperty("user.name"))) {
+            try {
+                String key = Files.readString(p).trim();
+                found = true;
+                if (key.length() >= 32 && MessageDigest.isEqual(("Bearer " + key).getBytes(StandardCharsets.UTF_8), auth.getBytes(StandardCharsets.UTF_8))) return true;
+            } catch (IOException | RuntimeException e) { /* not there: try the next place */ }
+        }
+        if (!found && !warned) { warned = true; EilikMod.LOG.warn("Eilik wants to join, but its key wasn't found. Open Eilik Playroom on this Mac first."); }
+        return false;
     }
 
     private void answer(HttpExchange x) throws IOException {
@@ -79,7 +92,7 @@ public final class McpServer {
         JsonObject r = new JsonObject(), p = m.has("params") && m.get("params").isJsonObject() ? m.getAsJsonObject("params") : new JsonObject();
         r.addProperty("jsonrpc", "2.0"); r.add("id", id);
         switch (m.get("method").getAsString()) {
-            case "initialize" -> r.add("result", JsonParser.parseString("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"eilik-minecraft-player\",\"version\":\"1.6.2\"}}"));
+            case "initialize" -> r.add("result", JsonParser.parseString("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"eilik-minecraft-player\",\"version\":\"1.6.5\"}}"));
             case "ping" -> r.add("result", new JsonObject());
             case "tools/list" -> r.add("result", tools());
             case "tools/call" -> {

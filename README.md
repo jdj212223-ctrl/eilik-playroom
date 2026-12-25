@@ -40,7 +40,7 @@ It is made for Minecraft 1.20.1 and newer. It was started on these versions, but
 
 Your real Eilik gets its own player. Eilik runs itself, the app watches its screen and motors, and the player does the same: when Eilik dances, gets angry or falls asleep on your desk, so does the one in your world. Its face is Eilik's live screen.
 
-1. Put `eilik-player-fabric-1.20.1-1.6.2.jar` and Fabric API in your `mods` folder. This mod is for Fabric 1.20.1 only.
+1. Put `eilik-player-fabric-1.20.1-1.6.5.jar` and Fabric API in your `mods` folder. This mod is for Fabric 1.20.1 only.
 2. Open a world on the same Mac.
 3. In Eilik Playroom, connect Eilik and turn on **Let Eilik be itself and play** in the Agents tab. It needs the official EnergizeLab app installed, to recognize Eilik's faces.
 

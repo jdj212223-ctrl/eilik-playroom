@@ -23,7 +23,7 @@ cat > "$TMP/app/Contents/Info.plist" <<'E'
 <key>CFBundleExecutable</key><string>EilikPlayroom</string>
 <key>CFBundleIconFile</key><string>icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.6.4</string>
+<key>CFBundleShortVersionString</key><string>1.6.5</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1, "id": "eilikplayer", "version": "1.6.2", "name": "Eilik Player",
+  "schemaVersion": 1, "id": "eilikplayer", "version": "1.6.5", "name": "Eilik Player",
   "description": "Your real Eilik desk robot gets its own player and its own blocks. Unofficial fan project.",
   "authors": ["jdj212223-ctrl"], "license": "MIT", "environment": "*",
   "contact": { "sources": "https://github.com/jdj212223-ctrl/eilik-playroom" },
