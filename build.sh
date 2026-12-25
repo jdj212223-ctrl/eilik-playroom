@@ -6,7 +6,7 @@ APP="Eilik Playroom.app"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/app/Contents/MacOS" "$TMP/app/Contents/Resources" "$TMP/icon.iconset"
-swiftc -O -swift-version 5 -target arm64-apple-macosx14.0 main.swift -o "$TMP/app/Contents/MacOS/EilikPlayroom"
+swiftc -O -swift-version 5 -target arm64-apple-macosx14.0 main.swift Agents.swift -o "$TMP/app/Contents/MacOS/EilikPlayroom"
 cp -R web "$TMP/app/Contents/Resources/web"
 "$TMP/app/Contents/MacOS/EilikPlayroom" --icon "$TMP/icon.png"
 for s in 16 32 128 256 512; do
@@ -23,7 +23,7 @@ cat > "$TMP/app/Contents/Info.plist" <<'E'
 <key>CFBundleExecutable</key><string>EilikPlayroom</string>
 <key>CFBundleIconFile</key><string>icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.4.2</string>
+<key>CFBundleShortVersionString</key><string>1.5</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

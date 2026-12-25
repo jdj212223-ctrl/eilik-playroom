@@ -316,9 +316,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
     var window: NSWindow!
     var web: WKWebView!
     let link = Link()
+    let agents = AgentServer()
     var activity: NSObjectProtocol?
     var webTest: String?   // a song path; see --webtest below
-    lazy var saveFile = webTest != nil ? FileManager.default.temporaryDirectory.appendingPathComponent("eilik-webtest-\(getpid()).json") : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    lazy var saveFile = webTest != nil || agentTestPort != nil ? FileManager.default.temporaryDirectory.appendingPathComponent("eilik-webtest-\(getpid()).json") : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Eilik Playroom/moods.json")
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -336,7 +337,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
         window.isReleasedWhenClosed = false
         window.contentView = web
         window.center()
-        if webTest == nil {
+        if webTest == nil && agentTestPort == nil {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -352,6 +353,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
             }
         }
         link.onArms = { [weak self] p in DispatchQueue.main.async { self?.tell(["t": "arms", "pos": p]) } }
+        agents.onState = { [weak self] on, message in DispatchQueue.main.async { self?.tell(["t": "agents", "on": on, "message": message]) } }
+        agents.handle = { [weak self] path, body, reply in
+            guard let self else { return reply(#"{"error":"closing"}"#) }
+            self.web.callAsyncJavaScript("return JSON.stringify(agent(path,body))", arguments: ["path": path, "body": body], in: nil, in: .page) { r in
+                if case .success(let v) = r, let s = v as? String { reply(s) } else { reply(#"{"error":"the app couldn't do that"}"#) }
+            }
+        }
         let page = Bundle.main.resourceURL!.appendingPathComponent("web/index.html")
         web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
     }
@@ -370,7 +378,9 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
         case "ready":
             let saved = (try? String(contentsOf: saveFile, encoding: .utf8)) ?? ""
             tell(["t": "load", "json": saved])
+            tell(["t": "app", "path": Bundle.main.executablePath ?? ""])
             tell(["t": "ports", "ports": findPorts()])
+            if agentTestPort != nil { tell(["t": "agentsOn"]) }
             if let song = webTest { runWebTest(song) }
         case "addSongs": addSongs()
         case "song":
@@ -380,6 +390,11 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
             // Only connect to a port that the filtered list contains right now.
             if let p = b["path"] as? String, findPorts().contains(where: { $0["path"] == p }) { link.connect(p) }
             else { tell(["t": "state", "state": "off", "message": "Eilik was unplugged."]) }
+        case "agents":
+            if b["on"] as? Bool == true { agents.start(port: agentTestPort ?? agentPort) } else { agents.stop(); tell(["t": "agents", "on": false, "message": ""]) }
+        case "copy":
+            guard let s = b["text"] as? String else { return }
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
         case "disconnect": link.disconnect()
         case "frame":
             if let s = b["fb"] as? String, let d = Data(base64Encoded: s), let p = b["pos"] as? [Int] { link.submit(fb: [UInt8](d), pos: p, mode: MotorMode(rawValue: b["mode"] as? String ?? "") ?? .pose) }
@@ -470,6 +485,7 @@ func writeIcon(_ path: String) {
 }
 
 let args = CommandLine.arguments
+var agentTestPort: UInt16?
 if args.count == 3, args[1] == "--icon" { writeIcon(args[2]); exit(0) }
 if args.count == 3, args[1] == "--selftest" {
     let link = Link()
@@ -509,9 +525,12 @@ if args.count == 3, args[1] == "--tunetest" {
     link.disconnect(wait: true)
     exit(0)
 }
+if args.count >= 2, args[1] == "--mcp" { runMCP(port: args.count == 3 ? UInt16(args[2]) ?? agentPort : agentPort) }
+
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate
 if args.count == 3, args[1] == "--webtest" { delegate.webTest = args[2] }
-app.setActivationPolicy(delegate.webTest == nil ? .regular : .accessory)
+if args.count == 3, args[1] == "--agenttest" { agentTestPort = UInt16(args[2]) }     // no window, own port, own save file
+app.setActivationPolicy(delegate.webTest == nil && agentTestPort == nil ? .regular : .accessory)
 app.run()

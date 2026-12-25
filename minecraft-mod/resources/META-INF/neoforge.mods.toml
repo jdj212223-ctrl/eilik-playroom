@@ -1,0 +1,10 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="MIT"
+[[mods]]
+modId="eilik"
+version="1.5.0"
+displayName="Eilik for Minecraft"
+displayTest="IGNORE_ALL_VERSION"
+authors="jdj212223-ctrl"
+description="Your Eilik desk robot reacts to your game, through the Eilik Playroom app for Mac. Unofficial fan project."

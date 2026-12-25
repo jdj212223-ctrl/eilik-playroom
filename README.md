@@ -13,6 +13,7 @@ This is an unofficial fan project. It is not made, approved or supported by Ener
 - **Sound:** play your own songs on the Mac while Eilik dances to the beat, and give each mood a sound effect.
 - **Motor music:** Eilik's arms whir the tune of a song, moving faster for high notes and slower for low ones. Simple melodies work best.
 - **Games:** play on Eilik's screen with its arms as the controller. Climb away from a monster in *Don't Look Down* (it has a jumpscare), or play *Arm Pong*. For now, use the keyboard: on a real Eilik the motors still hold the arms.
+- **Agents:** Eilik reacts to Minecraft, and AI agents like Claude and Codex can control it.
 - **Moods:** save a face, move and sound together, and play them all as a show.
 
 Everything above is live: it works while Eilik is plugged in and the app is open. Without a robot, the app still shows a preview.
@@ -20,6 +21,42 @@ Everything above is live: it works while Eilik is plugged in and the app is open
 ## Download
 
 Get the newest version from [Releases](https://github.com/jdj212223-ctrl/eilik-playroom/releases/latest). You need an Apple silicon Mac with macOS 14 or later. macOS blocks the app the first time, because it isn't signed with a paid Apple developer account. To allow it, go to System Settings > Privacy & Security and choose Open Anyway.
+
+## Minecraft
+
+1. Download `eilik-minecraft-1.5.0.jar` from [Releases](https://github.com/jdj212223-ctrl/eilik-playroom/releases/latest) and put it in your `mods` folder. The same file works on Fabric, Forge and NeoForge.
+2. Open Eilik Playroom on the same Mac, connect Eilik, and turn on **Let Minecraft and AI apps control Eilik** in the Agents tab.
+3. Play. Eilik reacts when you get hurt, hear a creeper hiss, catch fire, level up, sleep, dive, get hungry, die, or have a monster nearby.
+
+Only you need the mod, not the server. It only reads your own game and changes nothing in it.
+
+It is made for Minecraft 1.20.1 and newer. It was started on these versions, but not yet played with in a world: Fabric 1.20.1, 1.21.1, 1.21.4, 1.21.11, 26.1.2 and 26.3; Forge 1.20.1 and 26.3; NeoForge 1.21.1 and 26.1.2. Other versions up to 26.4.1 should work but have not been tried.
+
+## AI agents
+
+Turn on the same switch in the Agents tab. It also shows these commands with the right path for your Mac.
+
+**Claude Code**
+
+```bash
+claude mcp add --scope user eilik -- "/Applications/Eilik Playroom.app/Contents/MacOS/EilikPlayroom" --mcp
+```
+
+**Codex**
+
+```bash
+codex mcp add eilik -- "/Applications/Eilik Playroom.app/Contents/MacOS/EilikPlayroom" --mcp
+```
+
+**Models you download:** with [Ollama](https://ollama.com), run `python3 agents/ollama_eilik.py <model>` with a model that supports tools.
+
+**Anything else** can use MCP with the same command, or plain HTTP:
+
+```bash
+curl -X POST http://127.0.0.1:47831/v1/act -H 'Content-Type: application/json' -d '{"eyes":"love","move":"hug","sound":"love","seconds":5}'
+```
+
+`GET /v1/status` lists every face, move and sound. The connection is off until you turn it on, only works on the same Mac, and blocks websites. Agents can't change Eilik's software.
 
 ## Build it yourself
 
@@ -54,11 +91,19 @@ If this happened to you, keep Eilik plugged in, close every other app that uses 
 
 ## Tests
 
-This uses a pretend Eilik on a virtual port, never a real one.
+These use a pretend Eilik on a virtual port, never a real one.
 
 ```bash
 python3 test/fake_eilik.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
 ```
+
+This one checks everything agents and Minecraft can do:
+
+```bash
+python3 test/agents_test.py "Eilik Playroom.app/Contents/MacOS/EilikPlayroom"
+```
+
+`minecraft-mod/build.sh` builds and tests the mod, and needs a JDK, 17 or newer.
 
 This one checks that motor music keeps the notes of a tune, and needs Node:
 

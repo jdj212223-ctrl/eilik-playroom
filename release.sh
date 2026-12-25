@@ -21,7 +21,9 @@ codesign --verify --strict "$APP"
 
 python3 -B test/fake_eilik.py "$BIN" & A=$!
 node test/tune_test.js & E=$!
-OK=1; for p in $A $E; do wait $p || OK=0; done
+python3 -B test/agents_test.py "$BIN" & F=$!
+"$WORK/src/minecraft-mod/build.sh" & G=$!
+OK=1; for p in $A $E $F $G; do wait $p || OK=0; done
 [ $OK = 1 ] || { echo "Tests failed. Nothing was released."; exit 1; }
 
 ZIP="$WORK/Eilik-Playroom-$V.zip"
@@ -30,4 +32,4 @@ printf '%s\n\n%s\n' "$1" "**Opening it:** you need an Apple silicon Mac with mac
 
 This is an unofficial fan project, not made or supported by Energize Lab." > "$WORK/notes.md"
 git push -q origin main
-gh release create "v$V" "$ZIP" --target "$(git rev-parse HEAD)" --title "Eilik Playroom $V" --notes-file "$WORK/notes.md"
+gh release create "v$V" "$ZIP" "$WORK"/src/minecraft-mod/build/*.jar --target "$(git rev-parse HEAD)" --title "Eilik Playroom $V" --notes-file "$WORK/notes.md"

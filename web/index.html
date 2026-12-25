@@ -25,7 +25,7 @@ button:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid 
 #surprise{position:absolute;right:20px;bottom:20px}
 #side{background:var(--paper);display:flex;flex-direction:column;min-height:0}
 #tabs{display:flex;padding:14px 18px 0;gap:6px;border-bottom:1px solid var(--line)}
-#tabs button{flex:1;padding:10px 0 12px;font-weight:700;color:var(--soft);border-bottom:4px solid transparent}
+#tabs button{flex:1 1 auto;padding:10px 0 12px;font-size:14px;font-weight:700;color:var(--soft);border-bottom:4px solid transparent}
 #tabs button[aria-selected=true]{color:var(--ink);border-color:var(--desk)}
 .panel{padding:18px;overflow-y:auto;flex:1}
 h2{font-size:15px;margin:20px 0 8px}
@@ -56,6 +56,7 @@ p{margin:8px 0;color:var(--soft)}
 .mood span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px}
 .del{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;background:#fff;font-weight:700;line-height:24px;padding:0;opacity:0}
 .mood:hover .del,.del:focus-visible{opacity:1}
+.cmd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}.cmd code{font:12px ui-monospace,Menlo,monospace;background:#eef3f7;padding:10px;border-radius:10px;overflow-x:auto;white-space:nowrap;user-select:text;-webkit-user-select:text}
 .game{border:2px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;display:grid;grid-template-columns:128px 1fr;gap:4px 14px;align-items:center}
 .game canvas{width:128px;background:var(--screen);border-radius:8px;grid-row:span 3}.game b{font-size:16px}.game p{margin:0}.game button{justify-self:start}
 .song{display:grid;grid-template-columns:minmax(0,1fr) auto;margin-bottom:6px}
@@ -79,7 +80,7 @@ p{margin:8px 0;color:var(--soft)}
 <aside id="side">
   <div id="tabs" role="tablist">
     <button role="tab" data-tab="face">Face</button><button role="tab" data-tab="draw">Draw</button>
-    <button role="tab" data-tab="words">Words</button><button role="tab" data-tab="move">Moves</button><button role="tab" data-tab="sound">Sound</button><button role="tab" data-tab="games">Games</button>
+    <button role="tab" data-tab="words">Words</button><button role="tab" data-tab="move">Moves</button><button role="tab" data-tab="sound">Sound</button><button role="tab" data-tab="games">Games</button><button role="tab" data-tab="agents">Agents</button>
   </div>
   <section class="panel" id="p-face">
     <h2>Eyes</h2><div class="grid" id="eyes"></div>
@@ -116,6 +117,18 @@ p{margin:8px 0;color:var(--soft)}
     <h2>If a real arm goes the wrong way</h2>
     <label class="check"><input type="checkbox" id="flip0">Flip the arm on the left</label>
     <label class="check"><input type="checkbox" id="flip1">Flip the arm on the right</label>
+  </section>
+  <section class="panel" id="p-agents">
+    <h2>Minecraft and AI agents</h2>
+    <label class="check"><input type="checkbox" id="agentson">Let Minecraft and AI apps control Eilik</label>
+    <p id="agentsay" role="status"></p>
+    <p>Only programs on this Mac can connect, and websites are blocked. They can pick faces, words, moves and sounds. They can't change Eilik's software.</p>
+    <h2>Minecraft</h2>
+    <p>Put the Eilik mod in your mods folder. Eilik then reacts when you get hurt, meet a creeper, level up, sleep and more.</p>
+    <h2>Claude Code</h2><p>Paste this in Terminal once:</p><div class="cmd"><code id="cmd-claude"></code><button class="plain">Copy</button></div>
+    <h2>Codex</h2><p>Paste this in Terminal once:</p><div class="cmd"><code id="cmd-codex"></code><button class="plain">Copy</button></div>
+    <h2>Other agents</h2>
+    <p>Any agent that supports MCP can run the same command. Models you download, like the ones in Ollama, can use the script in the project's agents folder.</p>
   </section>
   <section class="panel" id="p-games">
     <h2>Play on Eilik's screen</h2>
@@ -453,14 +466,44 @@ function gameTick(dt){
   GAMES[gameId].run(game,dt,inp);const c=face.getContext('2d',{willReadFrequently:true});c.setTransform(1,0,0,1,0,0);c.fillStyle='#000';c.fillRect(0,0,W,H);c.fillStyle=c.strokeStyle='#fff';GAMES[gameId].draw(c,game);
   pose=live?[...armsUp(real),0,0]:pose.map(v=>v*.8)}
 
+/* ---------- Guests: a face and move that another program asked for, for a few seconds ---------- */
+let guest=null,agentsOn=false,appPath='';
+const has=(o,k)=>typeof k==='string'&&Object.hasOwn(o,k);
+function agent(path,body){
+  const lists={eyes:EYES,mouth:MOUTHS,extra:EXTRAS,move:MOVES,sound:SFX},keys=k=>Object.keys(lists[k]).filter(x=>x!=='pose');
+  if(guest&&performance.now()>guest.until)guest=null;
+  const state=()=>({connected,preview:!connected,showing:guest?guest.from:'its own mood'});
+  if(path==='/v1/status')return{...state(),eyes:keys('eyes'),mouth:keys('mouth'),extra:keys('extra'),move:keys('move'),sound:keys('sound')};
+  if(path==='/v1/stop'){guest=null;return{ok:true,...state()}}
+  if(game)return{error:'The user is playing a game on Eilik right now.'};
+  if(song.node&&sound.motor)return{error:'Eilik is playing motor music right now.'};
+  let a;try{a=JSON.parse(body)}catch{return{error:'That is not valid JSON.'}}
+  if(!a||typeof a!=='object'||Array.isArray(a))return{error:'Send a JSON object.'};
+  const g={...base(),move:'breathe',sound:'none',from:String(a.from||'Another app').slice(0,30)};
+  for(const k in lists)if(a[k]!==undefined){if(!has(lists[k],a[k])||a[k]==='pose')return{error:`Unknown ${k}. Use one of: ${keys(k).join(', ')}`};g[k]=a[k]}
+  if(a.words!==undefined){if(typeof a.words!=='string')return{error:'words must be text.'};g.kind='words';g.text=a.words.slice(0,60)}
+  if(a.drawing!==undefined){const d=a.drawing;if(!Array.isArray(d)||!d.length||d.length>H||d.some(r=>typeof r!=='string'||r.length>W))return{error:'drawing must be 1 to 64 rows of up to 128 characters.'};
+    const w=Math.max(1,...d.map(r=>r.length)),k=Math.min(W/w,H/d.length),ox=(W-w*k)/2,oy=(H-d.length*k)/2,c=screenCanvas(),x=c.getContext('2d');x.fillStyle='#fff';
+    d.forEach((r,y)=>[...r].forEach((ch,i)=>{if(ch==='#')x.fillRect(Math.round(ox+i*k),Math.round(oy+y*k),Math.ceil(k),Math.ceil(k))}));g.kind='draw';g.px=b64(pack(c))}
+  const num=(v,lo,hi,d)=>typeof v==='number'&&isFinite(v)?clamp(v,lo,hi):d;
+  if(a.pose!==undefined){const p=a.pose||{};g.move='pose';g.pose=['left_arm','right_arm','body','head'].map(k=>num(p[k],-1,1,0));g.pose=[g.pose[1],g.pose[0],g.pose[2],g.pose[3]]}   // Eilik's own right arm is on the left of the picture
+  g.speed=num(a.speed,.4,1.8,1);g.until=performance.now()+num(a.seconds,1,60,5)*1000;
+  guest=g;if(g.sound!=='none')SFX[g.sound][1]();agentSay();return{ok:true,...state()}}
+function agentSay(m){$('agentsay').textContent=m||(!agentsOn?'':guest?`${guest.from} is controlling Eilik`:'Ready')}
+function setAgents(on){agentsOn=on;$('agentson').checked=on;send({t:'agents',on});if(!on)guest=null;agentSay(on&&mac?'Starting…':'')}
+
 /* ---------- Main loop ---------- */
+const own=()=>cur;
 let seeking=false,last=performance.now(),sentFB='',sentPos='';
 function tick(){
   const now=performance.now(),dt=Math.min(.1,(now-last)/1000);last=now;
   if(showing&&now>showAt&&moods.length){pickMood((active+1)%moods.length);showAt=now+6000}
+  if(guest&&now>guest.until){guest=null;agentSay()}
+  const cur=guest||own();
   phase+=dt*cur.speed;
-  const music=!!song.node,grooving=music&&sound.dance;
+  const music=!!song.node,grooving=music&&sound.dance&&!guest;
   if(game)gameTick(dt);else if(music&&sound.bars)drawBars(face);else drawFace(face,cur,now/1000);
+  if(guest&&(music&&sound.bars))drawFace(face,cur,now/1000);
   if(music&&!seeking)$('seek').value=songTime()/song.buffer.duration;
   const fb=pack(face);paintBits(glow,fb,[115,230,255]);
   const motor=music&&sound.motor;
@@ -491,7 +534,7 @@ picker('mouth',MOUTHS,k=>({...base(),mouth:k,size:.8}));
 picker('extra',EXTRAS,k=>({...base(),extra:k,size:.7}));
 picker('move',MOVES);picker('sfx',SFX);
 for(const b of $('sfx').children)b.onclick=()=>{edit({sound:b.dataset.k});SFX[b.dataset.k][1]()};
-function edit(o){stopGame();Object.assign(cur,o);active=-1;stopShow();sync()}
+function edit(o){stopGame();guest=null;Object.assign(cur,o);active=-1;stopShow();sync()}
 function sync(){
   for(const id of['eyes','mouth','extra','move'])for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.k===cur[id]&&(id==='move'||cur.kind==='face'));
   for(const b of $('sfx').children)b.setAttribute('aria-pressed',b.dataset.k===cur.sound);
@@ -509,7 +552,7 @@ $('text').oninput=e=>edit({text:e.target.value,kind:'words'});
 document.querySelectorAll('[data-pose]').forEach(e=>e.oninput=()=>{const p=[...cur.pose];p[e.dataset.pose]=+e.value;edit({pose:p})});
 [0,1].forEach(i=>$('flip'+i).onchange=e=>{flip[i]=e.target.checked;store()});
 function openTab(t){tab=t;document.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));
-  for(const x of['face','draw','words','move','sound','games'])$('p-'+x).hidden=x!==t}
+  for(const x of['face','draw','words','move','sound','games','agents'])$('p-'+x).hidden=x!==t}
 document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{openTab(b.dataset.tab);
   if(tab==='words'&&cur.kind!=='words')edit({kind:'words'});
   if(tab==='face'&&cur.kind!=='face')edit({kind:'face'});
@@ -541,7 +584,7 @@ $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
   catch{toast("That picture couldn't be opened. Try a PNG or JPEG.")}};
 
 /* Moods */
-function store(){send({t:'save',json:JSON.stringify({moods,flip,sound,best,songs:songs.filter(s=>s.path)})})}
+function store(){send({t:'save',json:JSON.stringify({moods,flip,sound,best,agents:agentsOn,songs:songs.filter(s=>s.path)})})}
 function renderMoods(){$('moods').replaceChildren(...moods.map((m,i)=>{
   const d=document.createElement('div');d.className='mood';const b=document.createElement('button');b.className='pick';
   const s=document.createElement('span');s.textContent=m.name;b.append(thumb(m),s);b.onclick=()=>{stopShow();pickMood(i)};
@@ -549,13 +592,13 @@ function renderMoods(){$('moods').replaceChildren(...moods.map((m,i)=>{
   x.onclick=()=>{moods.splice(i,1);if(active===i)active=-1;else if(active>i)active--;if(!moods.length)stopShow();renderMoods();store();
     toast(`Deleted ${m.name}`,()=>{moods.splice(i,0,m);active=-1;renderMoods();store()})};
   d.append(b,x);return d}));sync()}
-function pickMood(i,quiet){if(!moods[i])return;stopGame();cur=structuredClone(moods[i]);active=i;sync();if(!['move','sound','games'].includes(tab))openTab(cur.kind);if(!quiet)(SFX[cur.sound]||SFX.none)[1]();$('moods').children[i]?.scrollIntoView({block:'nearest',inline:'nearest'})}
+function pickMood(i,quiet){if(!moods[i])return;stopGame();guest=null;cur=structuredClone(moods[i]);active=i;sync();if(!['move','sound','games','agents'].includes(tab))openTab(cur.kind);if(!quiet)(SFX[cur.sound]||SFX.none)[1]();$('moods').children[i]?.scrollIntoView({block:'nearest',inline:'nearest'})}
 $('saveform').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim()||`Mood ${moods.length+1}`;
   moods.push({...structuredClone(cur),name});active=moods.length-1;$('name').value='';renderMoods();store();$('moods').lastChild.scrollIntoView();toast(`Saved ${name}`)};
 function stopShow(){showing=false;$('show').textContent='Play all moods'}
 $('show').onclick=()=>{if(showing)return stopShow();if(!moods.length)return toast('Save a mood first');showing=true;$('show').textContent='Stop';showAt=0};
 $('surprise').onclick=()=>{const any=o=>{const k=Object.keys(o).filter(x=>x!=='pose');return k[Math.random()*k.length|0]};
-  edit({kind:'face',eyes:any(EYES),mouth:any(MOUTHS),extra:any(EXTRAS),move:any(MOVES),size:.8+Math.random()*.4,gap:26+Math.random()*8|0,speed:.7+Math.random()*.7});if(!['move','sound','games'].includes(tab))openTab('face')};
+  edit({kind:'face',eyes:any(EYES),mouth:any(MOUTHS),extra:any(EXTRAS),move:any(MOVES),size:.8+Math.random()*.4,gap:26+Math.random()*8|0,speed:.7+Math.random()*.7});if(!['move','sound','games','agents'].includes(tab))openTab('face')};
 
 $('addsong').onclick=()=>{audio();mac?send({t:'addSongs'}):$('songfile').click()};
 $('songfile').onchange=e=>{addSongs([...e.target.files].map(f=>({name:f.name.replace(/\.[^.]+$/,''),file:f})));e.target.value=''};
@@ -570,6 +613,9 @@ let toastTimer;function toast(msg,undo){const t=$('toast');t.replaceChildren(msg
   if(undo){const b=document.createElement('button');b.textContent='Undo';b.onclick=()=>{undo();t.hidden=true};t.append(b)}
   t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,undo?6000:3000)}
 
+$('agentson').onchange=e=>{setAgents(e.target.checked);store()};
+document.querySelectorAll('.cmd button').forEach(b=>b.onclick=()=>{send({t:'copy',text:b.previousElementSibling.textContent});toast('Copied')});
+
 /* USB */
 let trying=false,waiting=false;
 function note(msg,choices=[]){const n=$('note');n.hidden=!msg;n.replaceChildren(msg||'');
@@ -578,9 +624,12 @@ function usb(){$('connect').textContent=connected?'Disconnect':'Connect Eilik';$
 function join(path){note('');trying=true;usb();send({t:'connect',path})}
 $('connect').onclick=()=>{if(connected)return send({t:'disconnect'});if(!mac)return note('Open the Eilik Playroom app to connect.');waiting=true;send({t:'scan'})};
 function fromMac(m){
-  if(m.t==='load'){try{const s=JSON.parse(m.json);if(Array.isArray(s.moods))moods=s.moods.map(x=>{const y={...base(),...x};if(!MOVES[y.move])y.move='still';return y});if(Array.isArray(s.flip))flip=s.flip;Object.assign(sound,s.sound);Object.assign(best,s.best);if(Array.isArray(s.songs))songs=s.songs}catch{}
+  if(m.t==='load'){try{const s=JSON.parse(m.json);if(Array.isArray(s.moods))moods=s.moods.map(x=>{const y={...base(),...x};if(!MOVES[y.move])y.move='still';return y});if(Array.isArray(s.flip))flip=s.flip;Object.assign(sound,s.sound);Object.assign(best,s.best);if(s.agents)setAgents(true);if(Array.isArray(s.songs))songs=s.songs}catch{}
     soundUI();gameUI();
     active=-1;renderMoods();if(moods.length)pickMood(0,true)}
+  if(m.t==='app'){appPath=m.path;const q=`"${m.path}"`;$('cmd-claude').textContent=`claude mcp add --scope user eilik -- ${q} --mcp`;$('cmd-codex').textContent=`codex mcp add eilik -- ${q} --mcp`}
+  if(m.t==='agentsOn')setAgents(true);
+  if(m.t==='agents'){if(!m.on&&m.message){agentsOn=false;$('agentson').checked=false}agentSay(m.message)}
   if(m.t==='arms'&&game)gotArms(m.pos);
   if(m.t==='songs')addSongs(m.songs);
   if(m.t==='songData')gotSong(m.id,m.data?Uint8Array.from(atob(m.data),c=>c.charCodeAt(0)).buffer:null,m.error);
