@@ -92,13 +92,14 @@ public final class McpServer {
         JsonObject r = new JsonObject(), p = m.has("params") && m.get("params").isJsonObject() ? m.getAsJsonObject("params") : new JsonObject();
         r.addProperty("jsonrpc", "2.0"); r.add("id", id);
         switch (m.get("method").getAsString()) {
-            case "initialize" -> r.add("result", JsonParser.parseString("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"eilik-minecraft-player\",\"version\":\"1.6.6\"}}"));
+            case "initialize" -> r.add("result", JsonParser.parseString("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"eilik-minecraft-player\",\"version\":\"1.6.7\"}}"));
             case "ping" -> r.add("result", new JsonObject());
             case "tools/list" -> r.add("result", tools());
             case "tools/call" -> {
                 JsonObject a = p.has("arguments") ? p.getAsJsonObject("arguments") : new JsonObject(), res = new JsonObject(), t = new JsonObject();
                 String said = call(p.get("name").getAsString(), a);
                 boolean bad = said.startsWith("!");
+                if (!bad && Screen.scared()) { JsonObject more = new JsonObject(); more.addProperty("scared", true); res.add("structuredContent", more); }     // so the real robot can panic too
                 t.addProperty("type", "text"); t.addProperty("text", bad ? said.substring(1) : said);
                 JsonArray c = new JsonArray(); c.add(t); res.add("content", c); res.addProperty("isError", bad); r.add("result", res);
             }

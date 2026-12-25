@@ -23,7 +23,7 @@ class Game(http.server.BaseHTTPRequestHandler):
         m = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); a = m["params"]["arguments"]; keys.add(self.headers["Authorization"])
         bad_ = m["params"]["name"] == "eilik_update" and (t0 is None or time.time() - t0 < START)
         if m["params"]["name"] == "eilik_update" and not bad_: got.append(a)
-        d = json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": "Waiting for you to join the world." if bad_ else a.get("action", "left")}], "isError": bad_}}).encode()
+        d = json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": "Waiting for you to join the world." if bad_ else a.get("action", "left")}], "isError": bad_, **({"structuredContent": {"scared": True}} if not bad_ and 20 < time.time() - t0 < 22 else {})}}).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
 g = http.server.HTTPServer(("127.0.0.1", 0), Game); threading.Thread(target=g.serve_forever, daemon=True).start()
 m, s = pty.openpty(); tty.setraw(m); tty.setraw(s)
@@ -52,10 +52,12 @@ def check(n, ok, info=""):
     print("PASS" if ok else "FAIL", n, "" if ok else info)
     if not ok: bad.append(n)
 check("doesn't crash while still learning the faces", not crashed, f"ended with {p.returncode}")
-joining = [t for t, c, d in times if c == 0xA4]
+joining = [t for t, c, d in times if c == 0xA4 and t < 15]
+afraid = [t for t, c, d in times if c == 0xA4 and t >= 15]
 check("leaves Eilik alone while waiting for Minecraft", joining and not [c for t, c, d in times if .7 < t < min(joining) - .05], [(round(t, 1), hex(c)) for t, c, d in times if .7 < t < 5][:6])
 check("holds a calm face while joining", joining and START - .1 < min(joining) and 1.5 < max(joining) - min(joining) < 4 and {d for t, c, d in times if c == 0xA4} == {b"\x3c" * 1024}, joining and (min(joining), max(joining)))
-check("then only looks, and lets go after every look", not [c for t, c, d in times if t > max(joining) + .3 and c not in (0xA1, 0xA3, 0xA6)] and cmds[0xA6] >= cmds[0xA3] + 2, {hex(k): v for k, v in cmds.items()})
+check("then only looks, and lets go after every look", not [c for t, c, d in times if t > max(joining) + .3 and not (afraid and min(afraid) - .3 < t < max(afraid) + .3) and c not in (0xA1, 0xA3, 0xA6)] and cmds[0xA6] >= cmds[0xA3] + 2, {hex(k): v for k, v in cmds.items()})
+check("panics together with its player, then is itself again", afraid and 19.9 < min(afraid) < 22 and 2 < max(afraid) - min(afraid) < 6, afraid and (min(afraid), max(afraid)))
 check("uses only safe commands", set(cmds) <= {1, 0xA1, 0xA2, 0xA3, 0xA4, 0xA6}, cmds)
 check("lets go at the very end", last == 0xA6, hex(last))
 gaps = [b - a for a, b in zip(looks, looks[1:])] or [0]

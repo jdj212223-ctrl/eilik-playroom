@@ -59,7 +59,7 @@ public final class Moves {
         if (me.distanceToSqr(friend) > 40 * 40) { me.goTo(friend); return; }
 
         boolean falling = !me.onGround() && !me.isInWater() && me.getDeltaMovement().y < -0.6;       // a jump never gets this fast
-        LivingEntity danger = a.equals("angry") || a.equals("shoot") ? null : enemy(5);                // then it fights instead
+        LivingEntity danger = a.equals("angry") || a.equals("shoot") ? null : threat(friend);          // then it fights instead
         if (falling || danger != null) fear = 20; else if (fear > 0) fear--;
         Screen.scared(fear > 0);
         if (falling) {                          // like the real one when it is lifted up
@@ -145,6 +145,11 @@ public final class Moves {
     private BlockPos nearestBlock(String a) {
         ActionBlock want = EilikMod.BLOCKS.get(a);
         return BlockPos.findClosestMatch(me.blockPosition(), 10, 3, p -> me.level().getBlockState(p).is(want)).map(BlockPos::immutable).orElse(null);
+    }
+    /** A monster close enough to be scary: within 8 blocks of Eilik, or 5 of its friend. */
+    private LivingEntity threat(ServerPlayer friend) {
+        LivingEntity e = enemy(13);
+        return e != null && (me.distanceToSqr(e) < 64 || friend.distanceToSqr(e) < 25) ? e : null;
     }
     private LivingEntity enemy(double r) {
         return me.level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(r, 4, r), e -> e instanceof Enemy && e.isAlive() && me.hasLineOfSight(e)).stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);

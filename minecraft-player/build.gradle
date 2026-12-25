@@ -1,6 +1,6 @@
 // Eilik's own player and blocks, for Fabric 1.20.1.
 plugins { id 'net.fabricmc.fabric-loom-remap' version '1.17.11' }
-version = '1.6.6'
+version = '1.6.7'
 base.archivesName = 'eilik-player-fabric-1.20.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 sourceSets { gametest { compileClasspath += main.compileClasspath + main.output; runtimeClasspath += main.runtimeClasspath + main.output } }

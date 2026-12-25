@@ -481,6 +481,7 @@ function gameTick(dt){
 let guest=null,agentsOn=false,appPath='';
 const has=(o,k)=>typeof k==='string'&&Object.hasOwn(o,k);
 let playing=false,look=null,playMsg='',playPhase='waiting',reactsOnly=false;
+const FEAR={...base(),eyes:'scared',mouth:'wobble',alive:false};
 function playSay(){const w=playing&&reactsOnly&&playMsg.startsWith('Waiting for Minecraft');$('playsay').textContent=w?'Found your game, but it only has the Eilik reacts mod. To let Eilik join, add the Eilik player mod (Fabric 1.20.1) and restart Minecraft.':playMsg;$('reactinstead').hidden=!w}
 function agent(path,body){
   const lists={eyes:EYES,mouth:MOUTHS,extra:EXTRAS,move:MOVES,sound:SFX},keys=k=>Object.keys(lists[k]).filter(x=>x!=='pose');
@@ -516,13 +517,13 @@ function tick(){
   const cur=guest||own();
   phase+=dt*cur.speed;
   const music=!!song.node,grooving=music&&sound.dance&&!guest;
-  if(playing&&!look)drawFace(face,{...base(),alive:false},0);else if(playing&&look)paintBits(face,rotate(unb64(look.fb)));else if(game)gameTick(dt);else if(music&&sound.bars)drawBars(face);else drawFace(face,cur,now/1000);
+  const afraid=playing&&playPhase==='scared';if(afraid)drawFace(face,FEAR,now/1000);else if(playing&&!look)drawFace(face,{...base(),alive:false},0);else if(playing&&look)paintBits(face,rotate(unb64(look.fb)));else if(game)gameTick(dt);else if(music&&sound.bars)drawBars(face);else drawFace(face,cur,now/1000);
   if(guest&&!playing&&(music&&sound.bars))drawFace(face,cur,now/1000);
   if(music&&!seeking)$('seek').value=songTime()/song.buffer.duration;
   const fb=pack(face);paintBits(glow,fb,[115,230,255]);
   const motor=music&&sound.motor;
   if(motor){arm.used+=dt;if(arm.used>90){arm.used=0;pauseSong();toast('Resting the motors. Press Play again in half a minute.')}}else arm.used=Math.max(0,arm.used-dt*3);
-  if(playing){if(!look)pose=pose.map(v=>v*.8);else{const p=look.pos;pose=[(1880-p[0])/380,(p[1]-1188)/380,(p[2]-1500)/140,(p[3]-1500)/190].map(v=>clamp(v,-1,1))}}else if(game);else if(motor)pose=motorStep(dt);else{arm.p=0;
+  if(afraid)pose=pose.map((v,i)=>v+clamp(clamp(MOVES.panic[1](now/1000,FEAR)[i],-1,1)-v,-6*dt,6*dt));else if(playing){if(!look)pose=pose.map(v=>v*.8);else{const p=look.pos;pose=[(1880-p[0])/380,(p[1]-1188)/380,(p[2]-1500)/140,(p[3]-1500)/190].map(v=>clamp(v,-1,1))}}else if(game);else if(motor)pose=motorStep(dt);else{arm.p=0;
   const want=grooving?danceNow():MOVES[cur.move][1](phase,cur),amp=!grooving&&cur.move==='pose'?1:cur.big;
   pose=pose.map((v,i)=>{const g=clamp(want[i]*amp,-1,1);return v+clamp(g-v,-6*dt,6*dt)})}
   drawRobot(pose);
@@ -647,7 +648,7 @@ function fromMac(m){
   if(m.t==='agentsOn')setAgents(true);
   if(m.t==='agents'){if(!m.on&&m.message){agentsOn=false;$('agentson').checked=false}agentSay(m.message)}
   if(m.t==='look'&&playing)look=m;
-  if(m.t==='play'){if(!m.on&&playing){playing=false;look=null;$('playon').checked=false}playMsg=m.message;if(m.phase&&m.phase!==playPhase){playPhase=m.phase;look=null}playSay()}
+  if(m.t==='play'){if(!m.on&&playing){playing=false;look=null;$('playon').checked=false}playMsg=m.message;if(m.phase&&m.phase!==playPhase){playPhase=m.phase;look=null;if(m.phase==='scared')SFX.scream[1]()}playSay()}
   if(m.t==='arms'&&game)gotArms(m.pos);
   if(m.t==='songs')addSongs(m.songs);
   if(m.t==='songData')gotSong(m.id,m.data?Uint8Array.from(atob(m.data),c=>c.charCodeAt(0)).buffer:null,m.error);

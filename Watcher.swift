@@ -127,7 +127,7 @@ final class EilikPlayer {
     private var next = 1, busy = false
     private let port: UInt16
     var onState: ((String) -> Void)?
-    private(set) var joined = false
+    private(set) var joined = false, scared = false
 
     init(port: UInt16 = minecraftPort) {
         let c = URLSessionConfiguration.ephemeral
@@ -170,6 +170,7 @@ final class EilikPlayer {
             guard let d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { self.joined = false; self.onState?("Waiting for Minecraft. Open a world with the Eilik player mod."); return }
             let res = j["result"] as? [String: Any], text = ((res?["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ((j["error"] as? [String: Any])?["message"] as? String) ?? "Minecraft gave no answer."
             self.joined = res != nil && res?["isError"] as? Bool != true
+            self.scared = (res?["structuredContent"] as? [String: Any])?["scared"] as? Bool == true
             self.onState?(self.joined ? "Eilik is playing: \(text)" : text)
         }.resume()
     }
@@ -180,12 +181,13 @@ final class EilikPlayer {
 /// Eilik plays Minecraft in three steps:
 /// waiting: the app leaves Eilik completely alone and only checks whether Minecraft is there.
 /// joining: Eilik holds still with a calm face, on purpose, so nothing glitches while its player joins.
+/// scared: its player met a monster or is falling, so the app makes the real Eilik panic as well.
 /// playing: Eilik runs itself, and the app looks now and then so the player can do the same.
 /// Everything here happens on the main thread.
 final class PlaySession {
-    enum Phase: String { case waiting, joining, playing }
+    enum Phase: String { case waiting, joining, playing, scared }
     private let link: Link, player: EilikPlayer, recognizer: Recognizer
-    private var decider = Decider(), heartbeat: Timer?, lastNews: (() -> Void)?, lastLook = 0.0, stuck = 0, failed = 0, joinedAt = 0.0, ready = false, said = ""
+    private var decider = Decider(), heartbeat: Timer?, lastNews: (() -> Void)?, lastLook = 0.0, stuck = 0, failed = 0, joinedAt = 0.0, scaredAt = 0.0, ready = false, said = ""
     private(set) var on = false, phase = Phase.waiting
     var calmTime = 2.5
     /// (still on, phase, message)
@@ -205,7 +207,7 @@ final class PlaySession {
     }
 
     /// What the motors and screen should be doing right now.
-    var mode: MotorMode { phase == .waiting ? .free : phase == .joining ? .pose : .watch }
+    var mode: MotorMode { phase == .waiting ? .free : phase == .playing ? .watch : .pose }
 
     func start() {
         guard !on else { return }
@@ -239,6 +241,7 @@ final class PlaySession {
         case .joining:
             player.update(action: "walk", swing: false, head: 0, body: 0, screen: nil)
             if now - joinedAt >= calmTime { decider = Decider(); lastNews = nil; stuck = 0; lastLook = now; go(.playing, "Eilik is playing") }
+        case .scared: lastNews?() ?? player.update(action: "walk", swing: false, head: 0, body: 0, screen: nil)
         case .playing: if now - lastLook > 0.9 { if let lastNews { lastNews() } else { player.update(action: "walk", swing: false, head: 0, body: 0, screen: nil) } }
         }
     }
@@ -248,6 +251,9 @@ final class PlaySession {
         if player.joined {
             failed = 0
             if phase == .waiting { joinedAt = ProcessInfo.processInfo.systemUptime; go(.joining, "Eilik is joining your world. Holding still for a moment.") }
+            else if phase == .playing, player.scared { scaredAt = ProcessInfo.processInfo.systemUptime; go(.scared, "Eilik is scared!") }
+            else if phase == .scared, player.scared { scaredAt = ProcessInfo.processInfo.systemUptime }
+            else if phase == .scared { if ProcessInfo.processInfo.systemUptime - scaredAt > 1.5 { stuck = 0; lastLook = ProcessInfo.processInfo.systemUptime; go(.playing, message) } }
             else if phase == .playing, message != said { go(.playing, message) }
         } else {
             failed += 1
