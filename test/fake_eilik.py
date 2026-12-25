@@ -28,12 +28,14 @@ def run(app, mode):
     master, slave = pty.openpty()
     tty.setraw(master); tty.setraw(slave)
     tune, hands = mode == "motor music", mode == "hands on the arms"
+    own = mode == "lifted up"
     gap, step, gaps = (0.03, 120, []) if tune else (0.03 if hands else 0.08, 260, [])
-    p = subprocess.Popen([app, "--tunetest" if tune else "--gametest" if hands else "--selftest", os.ttyname(slave)], stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([app, "--tunetest" if tune else "--gametest" if hands else "--holdtest" if own else "--selftest", os.ttyname(slave)], stdout=subprocess.PIPE, text=True)
     pos = {i: 0 if mode == "wedged" else 1500 for i in LIMITS}
     if mode == "arms hanging down": pos.update({1: 2260, 2: 808})      # where a real Eilik rests them
     seen, errors, buf, last_motor, last = {}, [], b"", 0, None
     began, told = time.monotonic(), []
+    shown, broke, back, nextown = b"", None, [], 2.0       # lifted up every two seconds: its own system panics
     while p.poll() is None:
         if not select.select([master], [], [], 0.05)[0]:
             continue
@@ -47,6 +49,11 @@ def run(app, mode):
             f, buf = buf[:n + 3], buf[n + 3:]
             cmd, data = f[5], f[6:-1]
             seen[cmd] = seen.get(cmd, 0) + 1
+            if own:
+                at = time.monotonic() - began
+                if at > nextown and nextown < 7: nextown += 2; shown = b"own"; pos[1], pos[2] = 2260, 808; broke = at
+                if cmd == 0xA4: shown = data
+                if broke and shown == b"\x3c" * 1024 and abs(pos[1] - 1400) < 5 and abs(pos[2] - 1600) < 5: back.append(at - broke); broke = None
             last = cmd
             if ck(f[3:-1]) != f[-1]: errors.append("bad checksum")
             if cmd not in (0x01, 0xA1, 0xA2, 0xA4, 0xA6): errors.append(f"FORBIDDEN command {cmd:#x}")
@@ -84,6 +91,9 @@ def run(app, mode):
             os.write(master, r)
     out = p.stdout.read()
     print(f"[{mode}] commands:", {hex(k): v for k, v in seen.items()}, "| app said:", out.strip().replace("\n", " / "))
+    if own:
+        if len(back) != 3 or max(back, default=9) > 1.2: errors.append(f"did not take control back quickly: {back}")
+        else: print("   back in control after", ", ".join(f"{x:.1f}s" for x in back))
     if hands:
         if len(told) < 30: errors.append("the arms did not follow")
         if set(pos.values()) != {1500}: errors.append(f"did not return to centre: {pos}")
@@ -105,7 +115,7 @@ def run(app, mode):
 
 
 from concurrent.futures import ThreadPoolExecutor
-modes = ["normal", "arms hanging down", "silent", "wedged", "motor music", "hands on the arms", *STATES]
+modes = ["normal", "arms hanging down", "lifted up", "silent", "wedged", "motor music", "hands on the arms", *STATES]
 with ThreadPoolExecutor(2) as pool:      # two at a time keeps the timing checks honest
     ok = list(pool.map(lambda m: run(sys.argv[1], m), modes))
 print("ALL PASS" if all(ok) else "FAILED")

@@ -503,7 +503,7 @@ function setAgents(on){agentsOn=on;$('agentson').checked=on;send({t:'agents',on}
 
 /* ---------- Main loop ---------- */
 const own=()=>cur;
-let seeking=false,last=performance.now(),sentFB='',sentPos='';
+let seeking=false,last=performance.now();
 function tick(){
   const now=performance.now(),dt=Math.min(.1,(now-last)/1000);last=now;
   if(showing&&now>showAt&&moods.length){pickMood((active+1)%moods.length);showAt=now+6000}
@@ -524,8 +524,8 @@ function tick(){
   if(connected){
     // The arm on the left is motor 1. Its servo is mirrored, so up is the lower number.
     const pos=[1500-330*pose[0]*(flip[0]?-1:1),1500+330*pose[1]*(flip[1]?-1:1),1500+140*pose[2],1500+190*pose[3]].map(Math.round);
-    const f=b64(rotate(fb)),q=pos.join();
-    if(playing)send({t:'frame',fb:f,pos,mode:'watch'});else if(game||f!==sentFB||q!==sentPos){send({t:'frame',fb:f,pos,mode:game?'game':motor?'tune':'pose'});sentFB=f;sentPos=q}
+    const f=b64(rotate(fb));
+    if(playing)send({t:'frame',fb:f,pos,mode:'watch'});else send({t:'frame',fb:f,pos,mode:game?'game':motor?'tune':'pose'});   // also when nothing changed, to keep control
   }
 }
 setInterval(tick,40);
@@ -650,7 +650,7 @@ function fromMac(m){
     if(!ports.length)note("Eilik isn't showing up. Switch it on and plug it into this Mac with a USB cable that carries data, not a charge-only one.");
     else if(ports.length===1&&/eilik|energize/i.test(ports[0].name))join(ports[0].path);
     else note('Which one is Eilik?',ports)}}
-  if(m.t==='state'){if(m.state!=='on'&&playing)setPlay(false);look=null;trying=false;connected=m.state==='on';sentFB=sentPos='';usb();note(m.message)}
+  if(m.t==='state'){if(m.state!=='on'&&playing)setPlay(false);look=null;trying=false;connected=m.state==='on';usb();note(m.message)}
   if(m.t==='toast')toast(m.message)}
 window.fromMac=fromMac;
 openTab('face');tools();usb();renderMoods();soundUI();gameUI();send({t:'ready'});

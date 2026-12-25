@@ -79,7 +79,7 @@ final class Link {
     private var current = [1500, 1500, 1500, 1500]
     private var motorsOK = false
     private var lastMotor = 0.0
-    private var misses = 0
+    private var misses = 0, lastShown = 0.0, lastHold = 0.0
     // Motor music sends small arm steps often. After `tuneLimit` seconds of it the motors get a rest,
     // whatever the page asks for.
     var tuneLimit = 90.0, tuneRest = 30.0
@@ -142,7 +142,11 @@ final class Link {
                     watching = false; lastFB = []
                     if let now = try readMotors(), now.allSatisfy({ $0 > 0 }) { current = now }
                 }
-                if next.fb != lastFB {
+                // Eilik's own system still reacts, for example when it is lifted up, and draws over the app's face.
+                // Sending it again even when nothing changed takes the screen back at once.
+                let now = ProcessInfo.processInfo.systemUptime
+                if next.fb != lastFB || now - lastShown > 0.12 {
+                    lastShown = now
                     if try request(.writeDisplay, next.fb) != nil { lastFB = next.fb }
                 }
                 if next.mode == .game { try followHands() } else { try moveMotors(toward: next.pos, tune: next.mode == .tune) }
@@ -171,10 +175,17 @@ final class Link {
             let goal = min(max(target[i], limits[i].lowerBound), limits[i].upperBound)
             next[i] = current[i] + min(max(goal - current[i], -maxStep), maxStep)
         }
-        guard next != current else { return }
+        if next == current {
+            // Holding still: see whether Eilik moved itself, and bring it back in small steps.
+            guard !tune, now - lastHold > 0.3 else { return }
+            lastHold = now
+            guard let real = try readMotors(), real.allSatisfy({ $0 > 0 }) else { return }
+            if (0..<4).contains(where: { abs(real[$0] - current[$0]) > 100 }) { current = real; return }
+        }
         var data: [UInt8] = [4]
         for i in 0..<4 { data += [UInt8(i + 1), UInt8(next[i] & 255), UInt8(next[i] >> 8)] }
         lastMotor = now
+        defer { if !tune { lastMotor = ProcessInfo.processInfo.systemUptime } }      // the pause counts from Eilik's answer
         if try request(.writeServos, data) != nil { current = next }
     }
 
@@ -232,9 +243,9 @@ final class Link {
     private func goHome() {
         if watching { _ = try? request(.releaseDisplay, [0]); return }     // only let go: Eilik moves itself
         for _ in 0..<4 {
+            usleep(110_000)         // also before the first step: a normal move may have just been sent
             lastMotor = 0
             guard (try? moveMotors(toward: [1500, 1500, 1500, 1500])) != nil else { return }
-            usleep(100_000)
         }
         _ = try? request(.releaseDisplay, [0])
     }
@@ -612,6 +623,13 @@ if args.count == 3, args[1] == "--gametest" {
     for i in 0..<120 { link.submit(fb: [UInt8](repeating: UInt8(i), count: 1024), pos: [5000, 0, 5000, 0], mode: .game); usleep(40_000) }
     link.disconnect(wait: true)
     print("reports \(reports)")
+    exit(0)
+}
+if args.count == 3, args[1] == "--holdtest" {
+    let link = Link()
+    link.connect(args[2])
+    for _ in 0..<200 { link.submit(fb: [UInt8](repeating: 0x3C, count: 1024), pos: [1400, 1600, 1500, 1500]); usleep(40_000) }     // one face, one pose
+    link.disconnect(wait: true)
     exit(0)
 }
 if args.count == 3, args[1] == "--tunetest" {
