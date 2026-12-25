@@ -22,7 +22,7 @@ class Game(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         m = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); a = m["params"]["arguments"]; keys.add(self.headers["Authorization"])
         bad_ = m["params"]["name"] == "eilik_update" and (t0 is None or time.time() - t0 < START)
-        if m["params"]["name"] == "eilik_update" and not bad_: got.append(a)
+        if m["params"]["name"] == "eilik_update" and not bad_: got.append({**a, "t": time.time() - t0})
         d = json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": "Waiting for you to join the world." if bad_ else a.get("action", "left")}], "isError": bad_, **({"structuredContent": {"scared": True}} if not bad_ and 20 < time.time() - t0 < 22 else {})}}).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
 g = http.server.HTTPServer(("127.0.0.1", 0), Game); threading.Thread(target=g.serve_forever, daemon=True).start()
@@ -37,7 +37,7 @@ while p.poll() is None:
         f, buf = buf[:n], buf[n:]; c = f[5]; cmds[c] = cmds.get(c, 0) + 1; t0 = t0 or time.time(); t = time.time() - t0
         k = int(t / 0.04); times.append((t, c, f[6:-1]))
         if c == 0xA3: looks.append(t)
-        if free or shown is None: shown = dance[k % len(dance)] if t < 18 else fish[k % len(fish)] if t < 26 else fish[0]      # at the end Eilik really stands still
+        if free or shown is None: shown = dance[k % len(dance)] if t < 18 else fish[k % len(fish)] if t < 26 else fish[0] if t < 46 else dance[k % len(dance)]      # Eilik really stands still for 20 seconds
         if c in (0xA1, 0xA3): free = False
         if c == 0xA6: free = True
         last = c
@@ -47,7 +47,7 @@ while p.poll() is None:
         else: r = frame(c, b"\x01")
         if c == 0xA6 and f[6:-1] != b"\0": bad.append("A6 with another value")
         os.write(m, r)
-out = p.stdout.read(); crashed = p.returncode != 0; acts = [a["action"] for a in got]; order = [a for i, a in enumerate(acts) if i == 0 or acts[i - 1] != a]
+out = p.stdout.read(); crashed = p.returncode != 0; acts = [a["action"] for a in got if a["t"] < 28]; order = [a for i, a in enumerate(acts) if i == 0 or acts[i - 1] != a]
 def check(n, ok, info=""):
     print("PASS" if ok else "FAIL", n, "" if ok else info)
     if not ok: bad.append(n)
@@ -63,6 +63,11 @@ check("lets go at the very end", last == 0xA6, hex(last))
 gaps = [b - a for a, b in zip(looks, looks[1:])] or [0]
 check("looks calmly", min(gaps) > 0.4, min(gaps))
 check("leaves a motionless Eilik alone for a while", max(gaps) > 1.9, max(gaps))
+news = [a["t"] for a in got if a["t"] > 25]
+check("stays in the world while Eilik holds one face", news and max(news) > 51 and max(b - a for a, b in zip(news, news[1:])) < 2.5 and " off " not in out.rsplit("\n", 2)[0], out[-600:])
+check("its player just follows meanwhile", {a["action"] for a in got if 37 < a["t"] < 45} == {"walk"}, {a["action"] for a in got if 37 < a["t"] < 45})
+check("says so", "holding the same face" in out)
+check("and does what Eilik does again when it moves", "dance" in {a["action"] for a in got if a["t"] > 47}, {a["action"] for a in got if a["t"] > 47})
 check("knows a dance from fishing", "dance" in order and "fish" in order and order.index("dance") < order.index("fish"), order)
 check("doesn't flicker", len(order) <= 6, order)
 check("notices the arms", any(a["swing"] for a in got) and not all(a["swing"] for a in got))

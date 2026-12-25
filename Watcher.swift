@@ -187,9 +187,12 @@ final class EilikPlayer {
 final class PlaySession {
     enum Phase: String { case waiting, joining, playing, scared }
     private let link: Link, player: EilikPlayer, recognizer: Recognizer
-    private var decider = Decider(), heartbeat: Timer?, lastNews: (() -> Void)?, lastLook = 0.0, stuck = 0, failed = 0, joinedAt = 0.0, scaredAt = 0.0, ready = false, said = ""
+    private var decider = Decider(), heartbeat: Timer?, lastNews: (() -> Void)?, lastLook = 0.0, stuck = 0, failed = 0, joinedAt = 0.0, scaredAt = 0.0, ready = false, said = "", lastScreen: Data?
     private(set) var on = false, phase = Phase.waiting
     var calmTime = 2.5
+    /// Eilik has shown one face for a while. Its player stays in the world and simply follows its friend until the face moves again.
+    private var stiff: Bool { stuck >= 2 }
+    private let stiffText = "Eilik is holding the same face. Its player keeps going. To wake Eilik up, unplug it and plug it in again."
     /// (still on, phase, message)
     var onChange: ((Bool, Phase, String) -> Void)?
     var onLook: (([Int], [UInt8], String) -> Void)?
@@ -254,7 +257,7 @@ final class PlaySession {
             else if phase == .playing, player.scared { scaredAt = ProcessInfo.processInfo.systemUptime; go(.scared, "Eilik is scared!") }
             else if phase == .scared, player.scared { scaredAt = ProcessInfo.processInfo.systemUptime }
             else if phase == .scared { if ProcessInfo.processInfo.systemUptime - scaredAt > 1.5 { stuck = 0; lastLook = ProcessInfo.processInfo.systemUptime; go(.playing, message) } }
-            else if phase == .playing, message != said { go(.playing, message) }
+            else if phase == .playing, case let m = stiff ? stiffText : message, m != said { go(.playing, m) }
         } else {
             failed += 1
             // One missed answer is nothing. After a few, the world is gone and Eilik is left alone again.
@@ -264,8 +267,8 @@ final class PlaySession {
 
     private func saw(_ pos: [Int], _ fb: [UInt8], _ found: String?) {
         guard on, phase == .playing else { return }
-        let (action, swing) = decider.see(found, pos), head = Double(pos[3] - 1500) / 200, body = Double(pos[2] - 1500) / 150
-        lastLook = ProcessInfo.processInfo.systemUptime
+        let (seen, moved) = decider.see(found, pos), action = stiff ? "walk" : seen, swing = moved && !stiff, head = Double(pos[3] - 1500) / 200, body = Double(pos[2] - 1500) / 150
+        lastLook = ProcessInfo.processInfo.systemUptime; lastScreen = Data(fb)
         lastNews = { [weak self] in self?.player.update(action: action, swing: false, head: head, body: body, screen: Data(fb)) }
         onLook?(pos, fb, action)
         player.update(action: action, swing: swing, head: head, body: body, screen: Data(fb))
@@ -274,6 +277,7 @@ final class PlaySession {
     private func stoodStill() {
         guard on, phase == .playing else { return }
         stuck += 1
-        if stuck >= 4 { stop("Stopped, because Eilik kept showing the same face. If it stays like that, unplug it and plug it in again.") }
+        guard stiff, let dots = lastScreen else { return }
+        lastNews = { [weak self] in self?.player.update(action: "walk", swing: false, head: 0, body: 0, screen: dots) }
     }
 }

@@ -40,19 +40,20 @@ public class EilikTest implements FabricGameTest {
         String[] problem = { null };
         java.util.function.BiConsumer<Boolean, String> check = (ok, what) -> { EilikMod.LOG.info("{} {}", ok ? "PASS" : "FAIL", what); if (!ok && problem[0] == null) problem[0] = what; };
 
-        // A pretend Ollama: the first answer is messy, after that it is broken.
+        // A pretend Ollama: a messy answer, the same one again, a new one, and then it is broken.
         var asked = new java.util.concurrent.CopyOnWriteArrayList<String>(); var said = new java.util.concurrent.CopyOnWriteArrayList<String>();
         var ollama = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 47898), 0);
         ollama.createContext("/api/chat", x -> { try (x) {
             asked.add(new String(x.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
-            byte[] b = "{\"message\":{\"content\":\"<think>hm</think>Eilik: *waves* Beep,\\n \u00a7chi Alex! \ud83e\udd16\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            x.sendResponseHeaders(asked.size() == 1 ? 200 : 500, b.length); x.getResponseBody().write(b);
+            byte[] b = asked.size() == 3 ? "{\"message\":{\"content\":\"Something new!\"}}".getBytes() : "{\"message\":{\"content\":\"<think>hm</think>Eilik: *waves* Beep,\\n \u00a7chi Alex! \ud83e\udd16\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            x.sendResponseHeaders(asked.size() < 4 ? 200 : 500, b.length); x.getResponseBody().write(b);
         } });
         ollama.start();
         net.fabricmc.fabric.api.message.v1.ServerMessageEvents.GAME_MESSAGE.register((s, m, o) -> { if (m.getString().startsWith("<Eilik>")) said.add(m.getString()); });
         java.util.function.BiConsumer<ServerPlayer, String> write = (p, s) -> server.getPlayerList().broadcastChatMessage(net.minecraft.network.chat.PlayerChatMessage.system(s), p, net.minecraft.network.chat.ChatType.bind(net.minecraft.network.chat.ChatType.CHAT, p));
         check.accept(Chat.called("hi EILIK!") && Chat.called("hello everyone") && !Chat.called("eiliks and relikt"), "Eilik knows its name");
         check.accept(Chat.clean("word ".repeat(80)).length() < 150, "long answers are cut");
+        check.accept(Chat.alike("Claude crashed into me twice, again!", "claude crashed into me twice again") && !Chat.alike("I love trains!", "I love dancing on snow!"), "the same answer is recognized");
 
         var alone = update("dance");
         var wrongKey = mcp("f".repeat(32), "{}"); var site = mcp(KEY, "{}", "Origin", "https://evil.example"); var junk = mcp(KEY, "nope");
@@ -87,9 +88,9 @@ public class EilikTest implements FabricGameTest {
             if (now == 105) {
                 server.overworld().getDataStorage().set("eilik_memory", new Memory());      // the test world may remember the last test
                 for (String news : new String[]{"Eilik was hit by the mountain railway", "Eilik was hit by the mountain railway", "Alex was hit by the mountain railway", "RACE OVER  Lauberhorn", " 3. Eilik  4:26.30", "<Siri> Eilik is silly"}) server.getPlayerList().broadcastSystemMessage(net.minecraft.network.chat.Component.literal(news), false);
-                String story = Memory.of(server).story(), want = "\n- You were hit by a train (2 times)\n- RACE OVER Lauberhorn, result: 3. you 4:26.30";
+                String story = Memory.of(server).story(), want = "\n- RACE OVER Lauberhorn, result: 3. you 4:26.30\n- You were hit by a train (2 times)";
                 check.accept(story.equals(want), "Eilik remembers what happened to it, and only that" + story);
-                Memory m = new Memory(); for (int i = 0; i < 40; i++) m.add("Eilik fell " + i); check.accept(m.story().lines().count() == 13 && m.story().endsWith("fell 39"), "old memories fade");
+                Memory m = new Memory(); for (int i = 0; i < 40; i++) m.add("Eilik fell " + i); check.accept(m.story().lines().count() == 13 && m.story().startsWith("\n- You fell 39"), "old memories fade");
                 try { var load = Memory.class.getDeclaredMethod("load", net.minecraft.nbt.CompoundTag.class); load.setAccessible(true); check.accept(((Memory) load.invoke(null, Memory.of(server).save(new net.minecraft.nbt.CompoundTag()))).story().equals(want), "memories are saved with the world"); } catch (ReflectiveOperationException x) { throw new RuntimeException(x); }
             }
             if (now == 110) write.accept(person[0], "what a nice day");
@@ -101,8 +102,13 @@ public class EilikTest implements FabricGameTest {
                 check.accept(said.equals(java.util.List.of("<Eilik> Beep, hi Alex!")), "the answer is in the chat, cleaned up " + said);
                 try { Files.writeString(Path.of("asked.json"), asked.get(0)); } catch (Exception x) { throw new RuntimeException(x); }
             }
+            if (now == 190) {
+                check.accept(asked.size() == 3 && asked.get(1).contains("eilik eilik eilik"), "a line that came while Eilik was busy gets its turn (" + asked.size() + ")");
+                check.accept(asked.get(1).contains("\"assistant\"") && !asked.get(2).contains("\"assistant\""), "the second try doesn't see the old answer");
+                check.accept(said.size() == 2 && said.get(1).equals("<Eilik> Something new!"), "Eilik doesn't say the same thing twice " + said);
+            }
             if (now == 200) write.accept(person[0], "hello everyone");
-            if (now == 230) check.accept(asked.size() == 2 && said.size() == 2 && said.get(1).length() > 10, "without a working model there is still an answer " + said);
+            if (now == 230) check.accept(asked.size() == 4 && said.size() == 3 && said.get(2).length() > 10, "without a working model there is still an answer " + said);
             if (now == 340) check.accept(!Screen.scared(), "Eilik isn't scared for no reason");
             if (now == 345 && e != null) { zombie[0] = h.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.ZOMBIE, new BlockPos(1, 2, 1)); zombie[0].setInvulnerable(true); Vec3 z = zombie[0].position(); e.teleportTo(z.x + 2, z.y, z.z + 2); }
             if (now == 365) tell[0] = update("walk");
@@ -124,7 +130,7 @@ public class EilikTest implements FabricGameTest {
         });
         h.runAfterDelay(530, () -> {
             check.accept(EilikPlayer.find(server) == null && h.getLevel().players().stream().noneMatch(p -> p instanceof EilikPlayer), "Eilik left cleanly");
-            check.accept(asked.size() == 2, "Eilik never answers itself"); ollama.stop(0);
+            check.accept(asked.size() == 4, "Eilik never answers itself"); ollama.stop(0);
             server.getPlayerList().remove(person[0]);
             if (problem[0] != null) h.fail(problem[0]); else h.succeed();
         });

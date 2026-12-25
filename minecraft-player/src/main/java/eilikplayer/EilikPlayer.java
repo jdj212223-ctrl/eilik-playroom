@@ -62,6 +62,7 @@ public final class EilikPlayer extends ServerPlayer {
         if (isDeadOrDying() || server.getTickCount() - lastNews > GONE_AFTER) { server.execute(() -> leave(server)); return; }
         if (server.getTickCount() % 10 == 0) { connection.resetPosition(); serverLevel().getChunkSource().move(this); }
         moves.tick();
+        chat.tick();
         super.tick();
         doTick();
     }

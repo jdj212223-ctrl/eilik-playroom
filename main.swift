@@ -556,14 +556,14 @@ if args.count == 3, args[1] == "--selftest" {
 if args.count == 4, args[1] == "--watchtest" {
     // Pretend Eilik on args[2], pretend Minecraft on port args[3]: the whole chain without a window.
     let link = Link(), rec = Recognizer(), play = PlaySession(link: link, player: EilikPlayer(port: UInt16(args[3])!), recognizer: rec), began = Date()
-    link.stillLimit = 6; link.restTime = 2
+    link.stillLimit = 4; link.restTime = 2
     play.onChange = { on, phase, m in print(String(format: "%.1f %@ %@ | %@", Date().timeIntervalSince(began), on ? "on" : "off", phase.rawValue, m)); fflush(stdout) }
     link.connect(args[2])
     play.start()
     // Faces are learned again and again while Eilik is being watched: this once crashed.
     DispatchQueue.global().asyncAfter(deadline: .now() + 9) { for _ in 0..<3 { _ = rec.load() } }
     let t = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { _ in link.submit(fb: [UInt8](repeating: 0x3C, count: 1024), pos: [1500, 1500, 1500, 1500], mode: play.mode) }
-    RunLoop.main.run(until: Date().addingTimeInterval(34)); t.invalidate()
+    RunLoop.main.run(until: Date().addingTimeInterval(54)); t.invalidate()
     play.stop()
     link.disconnect(wait: true)
     exit(0)

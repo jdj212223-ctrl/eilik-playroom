@@ -55,10 +55,10 @@ public final class Memory extends SavedData {
         return s.replaceAll("\\bEilik\\b", "you").replace("the mountain railway", "a train");
     }
 
-    /** For the model, the newest last. Empty when nothing happened yet. */
+    /** For the model, the newest first. Empty when nothing happened yet. */
     String story() {
         StringBuilder b = new StringBuilder();
-        for (Event e : events) b.append("\n- ").append(toYou(e.text)).append(e.times > 1 ? " (" + e.times + " times)" : "");
+        for (int i = events.size() - 1; i >= 0; i--) { Event e = events.get(i); b.append("\n- ").append(toYou(e.text)).append(e.times > 1 ? " (" + e.times + " times)" : ""); }
         return b.toString();
     }
 }
