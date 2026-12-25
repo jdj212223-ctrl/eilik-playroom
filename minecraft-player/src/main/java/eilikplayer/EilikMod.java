@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -33,6 +34,7 @@ public final class EilikMod implements ModInitializer {
         Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("blocks"), FabricItemGroup.builder().title(Component.translatable("itemGroup.eilikplayer"))
                 .icon(() -> new ItemStack(BLOCKS.get("dance"))).displayItems((p, out) -> BLOCKS.values().forEach(out::accept)).build());
         ServerLifecycleEvents.SERVER_STARTED.register(s -> { mcp = new McpServer(s); mcp.start(); });
+        ServerMessageEvents.CHAT_MESSAGE.register((m, who, how) -> { EilikPlayer e = EilikPlayer.find(who.server); if (e != null) e.chat.heard(who, m.signedContent()); });
         ServerLifecycleEvents.SERVER_STOPPING.register(s -> { if (mcp != null) mcp.stop(); mcp = null; EilikPlayer.leave(s); });
     }
 }

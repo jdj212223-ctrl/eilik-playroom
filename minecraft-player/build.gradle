@@ -1,6 +1,6 @@
 // Eilik's own player and blocks, for Fabric 1.20.1.
 plugins { id 'net.fabricmc.fabric-loom-remap' version '1.17.11' }
-version = '1.6.7'
+version = '1.7.0'
 base.archivesName = 'eilik-player-fabric-1.20.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 sourceSets { gametest { compileClasspath += main.compileClasspath + main.output; runtimeClasspath += main.runtimeClasspath + main.output } }
@@ -10,6 +10,6 @@ dependencies {
     modImplementation 'net.fabricmc:fabric-loader:0.19.5'
     modImplementation 'net.fabricmc.fabric-api:fabric-api:0.92.13+1.20.1'
 }
-loom { runs { gametest { server(); source sourceSets.gametest; runDir 'build/gametest'; vmArgs '-Dfabric-api.gametest', '-Deilik.key=' + file('build/gametest/test.key'), '-Deilik.mcpPort=47899' }
+loom { runs { gametest { server(); source sourceSets.gametest; runDir 'build/gametest'; vmArgs '-Dfabric-api.gametest', '-Deilik.ollama=http://127.0.0.1:47898', '-Deilik.key=' + file('build/gametest/test.key'), '-Deilik.mcpPort=47899' }
     photo { client(); source sourceSets.gametest; runDir 'build/photo'; vmArgs '-Deilik.photo=true', '-Deilik.key=' + file('build/gametest/test.key'), '-Deilik.mcpPort=47899'; programArgs '--quickPlaySingleplayer', 'photo', '--width', '960', '--height', '540' } } }
 tasks.withType(JavaCompile).configureEach { options.release = 17; options.encoding = 'UTF-8' }

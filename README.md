@@ -40,11 +40,13 @@ It is made for Minecraft 1.20.1 and newer. It was started on these versions, but
 
 Your real Eilik gets its own player. Eilik runs itself, the app watches its screen and motors, and the player does the same: when Eilik dances, gets angry or falls asleep on your desk, so does the one in your world. Its face is Eilik's live screen.
 
-1. Put `eilik-player-fabric-1.20.1-1.6.7.jar` and Fabric API in your `mods` folder. This mod is for Fabric 1.20.1 only.
+1. Put `eilik-player-fabric-1.20.1-1.7.0.jar` and Fabric API in your `mods` folder. This mod is for Fabric 1.20.1 only.
 2. Open a world on the same Mac.
 3. In Eilik Playroom, connect Eilik and turn on **Let Eilik be itself and play** in the Agents tab. It needs the official EnergizeLab app installed, to recognize Eilik's faces.
 
 There are 13 Eilik blocks, one for each action: Walk, Happy, Angry, Sad, Dance, Sleep, Love, Laugh, Shoot, Fish, Gift, Magic and Friend. Its player is also scared by itself: it runs from monsters, unless Eilik is angry, and flails when it falls. When Eilik does that action near its block, it walks over and uses it, and the block gives a redstone pulse. Only Eilik can use them. Friends who join your world need the mod too.
+
+**Talk to Eilik:** write its name in the Minecraft chat, like `Hi Eilik!`, and it answers in the mood the real robot is in. If [Ollama](https://ollama.com) runs on the Mac that hosts the world, Eilik makes up its own answers with the model `qwen3:4b-instruct` (get it with `ollama pull qwen3:4b-instruct`). Without it, Eilik uses a few ready-made lines. The chat stays on your Mac.
 
 The mod is an MCP server, and Eilik is its only user. It listens on this Mac only and needs a key that the app keeps in your Library folder.
 

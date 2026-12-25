@@ -16,6 +16,7 @@ public final class EilikPlayer extends ServerPlayer {
     public static final UUID ID = UUID.fromString("e1111c00-0000-4000-8000-00000000e111");
     private static final int GONE_AFTER = 100;      // ticks without news from the robot
     public final Moves moves = new Moves(this);
+    public final Chat chat = new Chat(this);
     public String action = "walk";
     public boolean swing;
     public double head, body;
