@@ -66,6 +66,8 @@ public class EilikTest implements FabricGameTest {
             if (e != null && now == 335) start[0] = e.position();
             if (e != null && start[0] != null) moved[0] = Math.max(moved[0], e.position().distanceTo(start[0]));
             if (now == 100) { check.accept(e != null && e.level() == h.getLevel(), "Eilik's player joined"); check.accept(server.getPlayerList().getPlayers().contains(e), "Eilik is in the player list"); }
+            if (now == 440 && e != null) { e.setInvulnerable(false); e.kill(); }
+            if (now == 490) check.accept(e != null && e.isAlive(), "Eilik comes back after dying");
             if (now == 320) check.accept(e != null && e.getPose() == net.minecraft.world.entity.Pose.SLEEPING, "Eilik lies down when the robot sleeps");
         }); }
         h.runAfterDelay(500, () -> {

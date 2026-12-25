@@ -79,7 +79,7 @@ public final class McpServer {
         JsonObject r = new JsonObject(), p = m.has("params") && m.get("params").isJsonObject() ? m.getAsJsonObject("params") : new JsonObject();
         r.addProperty("jsonrpc", "2.0"); r.add("id", id);
         switch (m.get("method").getAsString()) {
-            case "initialize" -> r.add("result", JsonParser.parseString("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"eilik-minecraft-player\",\"version\":\"1.6.0\"}}"));
+            case "initialize" -> r.add("result", JsonParser.parseString("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"eilik-minecraft-player\",\"version\":\"1.6.2\"}}"));
             case "ping" -> r.add("result", new JsonObject());
             case "tools/list" -> r.add("result", tools());
             case "tools/call" -> {

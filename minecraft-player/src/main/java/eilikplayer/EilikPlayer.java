@@ -34,6 +34,8 @@ public final class EilikPlayer extends ServerPlayer {
         EilikPlayer e = new EilikPlayer(s, friend.serverLevel());
         s.getPlayerList().placeNewPlayer(new NoConnection(), e);
         e.setInvulnerable(true);
+        e.setHealth(e.getMaxHealth());      // it may have been saved dead
+        e.deathTime = 0;
         e.goTo(friend);
         e.lastNews = s.getTickCount();
         return e;
@@ -55,7 +57,7 @@ public final class EilikPlayer extends ServerPlayer {
     }
 
     @Override public void tick() {
-        if (server.getTickCount() - lastNews > GONE_AFTER) { server.execute(() -> leave(server)); return; }
+        if (isDeadOrDying() || server.getTickCount() - lastNews > GONE_AFTER) { server.execute(() -> leave(server)); return; }
         if (server.getTickCount() % 10 == 0) { connection.resetPosition(); serverLevel().getChunkSource().move(this); }
         moves.tick();
         super.tick();

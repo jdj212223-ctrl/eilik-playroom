@@ -126,6 +126,7 @@ p{margin:8px 0;color:var(--soft)}
     <h2>Eilik plays Minecraft</h2>
     <label class="check"><input type="checkbox" id="playon">Let Eilik be itself and play</label>
     <p id="playsay" role="status"></p>
+    <button class="plain" id="reactinstead" hidden>Let Eilik react instead</button>
     <p>Eilik runs itself, and its own player in your world does what it does. Dance on your desk, dance in the game. Needs the Eilik player mod for Fabric 1.20.1.</p>
     <h2>Eilik reacts to Minecraft</h2>
     <p>Put the Eilik mod in your mods folder. Eilik then reacts when you get hurt, meet a creeper, level up, sleep and more.</p>
@@ -457,7 +458,7 @@ const GAMES={
 };
 const armsUp=p=>[(1500-p[0])/330*(flip[0]?-1:1),(p[1]-1500)/330*(flip[1]?-1:1)].map(v=>clamp(v,-1,1));
 function gotArms(p){if(real)pulled+=[0,1].reduce((s,i)=>{const d=Math.abs(p[i]-real[i]);return s+(d>6?d:0)},0);real=p}
-function setPlay(on){if(on&&!connected){$('playon').checked=false;return toast('Connect Eilik first')}if(on){stopGame();pauseSong();stopShow();guest=null}else look=null;playing=on;$('playon').checked=on;send({t:'play',on})}
+function setPlay(on){if(on&&!connected){$('playon').checked=false;return toast('Connect Eilik first')}if(on){stopGame();pauseSong();stopShow();guest=null}else look=null;reactsOnly=false;playMsg='';playing=on;playSay();$('playon').checked=on;send({t:'play',on})}
 function playGame(id){if(playing)setPlay(false);audio();pauseSong();stopShow();gameId=id;game=GAMES[id].make();real=null;pulled=0;document.activeElement?.blur();gameUI()}
 function stopGame(){if(!game)return;game=null;gameId='';gameUI()}
 function gameUI(){$('gamelist').replaceChildren(...Object.entries(GAMES).map(([id,G])=>{const d=document.createElement('div');d.className='game';const c=screenCanvas(),x=c.getContext('2d',{willReadFrequently:true});
@@ -474,14 +475,15 @@ function gameTick(dt){
 /* ---------- Guests: a face and move that another program asked for, for a few seconds ---------- */
 let guest=null,agentsOn=false,appPath='';
 const has=(o,k)=>typeof k==='string'&&Object.hasOwn(o,k);
-let playing=false,look=null;
+let playing=false,look=null,playMsg='',reactsOnly=false;
+function playSay(){const w=playing&&reactsOnly&&playMsg.startsWith('Waiting for Minecraft');$('playsay').textContent=w?'Found your game, but it only has the Eilik reacts mod. To let Eilik join, add the Eilik player mod (Fabric 1.20.1) and restart Minecraft.':playMsg;$('reactinstead').hidden=!w}
 function agent(path,body){
   const lists={eyes:EYES,mouth:MOUTHS,extra:EXTRAS,move:MOVES,sound:SFX},keys=k=>Object.keys(lists[k]).filter(x=>x!=='pose');
   if(guest&&performance.now()>guest.until)guest=null;
   const state=()=>({connected,preview:!connected,showing:guest?guest.from:'its own mood'});
   if(path==='/v1/status')return{...state(),eyes:keys('eyes'),mouth:keys('mouth'),extra:keys('extra'),move:keys('move'),sound:keys('sound')};
   if(path==='/v1/stop'){guest=null;return{ok:true,...state()}}
-  if(playing)return{error:'Eilik is running itself and playing Minecraft right now.'};
+  if(playing){if(/"from":"Minecraft"/.test(body)){reactsOnly=true;playSay()}return{error:'Eilik is running itself and playing Minecraft right now.'}}
   if(game)return{error:'The user is playing a game on Eilik right now.'};
   if(song.node&&sound.motor)return{error:'Eilik is playing motor music right now.'};
   let a;try{a=JSON.parse(body)}catch{return{error:'That is not valid JSON.'}}
@@ -620,6 +622,7 @@ let toastTimer;function toast(msg,undo){const t=$('toast');t.replaceChildren(msg
   if(undo){const b=document.createElement('button');b.textContent='Undo';b.onclick=()=>{undo();t.hidden=true};t.append(b)}
   t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,undo?6000:3000)}
 
+$('reactinstead').onclick=()=>{setPlay(false);if(!agentsOn)setAgents(true);store()};
 $('playon').onchange=e=>setPlay(e.target.checked);
 $('agentson').onchange=e=>{setAgents(e.target.checked);store()};
 document.querySelectorAll('.cmd button').forEach(b=>b.onclick=()=>{send({t:'copy',text:b.previousElementSibling.textContent});toast('Copied')});
@@ -639,7 +642,7 @@ function fromMac(m){
   if(m.t==='agentsOn')setAgents(true);
   if(m.t==='agents'){if(!m.on&&m.message){agentsOn=false;$('agentson').checked=false}agentSay(m.message)}
   if(m.t==='look'&&playing)look=m;
-  if(m.t==='play'){if(!m.on&&playing){playing=false;look=null;$('playon').checked=false}$('playsay').textContent=m.message}
+  if(m.t==='play'){if(!m.on&&playing){playing=false;look=null;$('playon').checked=false}playMsg=m.message;playSay()}
   if(m.t==='arms'&&game)gotArms(m.pos);
   if(m.t==='songs')addSongs(m.songs);
   if(m.t==='songData')gotSong(m.id,m.data?Uint8Array.from(atob(m.data),c=>c.charCodeAt(0)).buffer:null,m.error);
@@ -647,7 +650,7 @@ function fromMac(m){
     if(!ports.length)note("Eilik isn't showing up. Switch it on and plug it into this Mac with a USB cable that carries data, not a charge-only one.");
     else if(ports.length===1&&/eilik|energize/i.test(ports[0].name))join(ports[0].path);
     else note('Which one is Eilik?',ports)}}
-  if(m.t==='state'){if(m.state!=='on'&&playing)setPlay(false);trying=false;connected=m.state==='on';sentFB=sentPos='';usb();note(m.message)}
+  if(m.t==='state'){if(m.state!=='on'&&playing)setPlay(false);look=null;trying=false;connected=m.state==='on';sentFB=sentPos='';usb();note(m.message)}
   if(m.t==='toast')toast(m.message)}
 window.fromMac=fromMac;
 openTab('face');tools();usb();renderMoods();soundUI();gameUI();send({t:'ready'});

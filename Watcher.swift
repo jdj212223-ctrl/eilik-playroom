@@ -33,8 +33,12 @@ struct Look: Hashable {
 }
 
 final class Recognizer {
-    private(set) var looks: [(Look, UInt32)] = []       // each known picture, and the actions it appears in
-    private var exact: [Look: UInt32] = [:]
+    /// Everything learned: each known picture, and the actions it appears in. Never changed once made, only replaced.
+    private struct Known { let exact: [Look: UInt32], looks: [(Look, UInt32)] }
+    private var known = Known(exact: [:], looks: [])
+    private let guardKnown = NSLock()       // looking and learning happen on different threads
+    private var now: Known { guardKnown.lock(); defer { guardKnown.unlock() }; return known }
+    var count: Int { now.looks.count }
     static let folder = "/Applications/EnergizeLab.app/Contents/Frameworks/resource/EL/format_bz/e/"
 
     /// Reads the official face animations from the user's own EnergizeLab app. Returns false when it isn't installed.
@@ -42,6 +46,7 @@ final class Recognizer {
         guard let walk = FileManager.default.enumerator(atPath: Self.folder) else { return false }
         let files = walk.compactMap { $0 as? String }.filter { $0.split(separator: "/").count == 4 && groupAction[String($0.prefix(4))] != nil }
         let lock = NSLock()
+        var learned: [Look: UInt32] = [:]
         DispatchQueue.concurrentPerform(iterations: files.count) { i in
             guard let d = unpack(Self.folder + files[i]), d.count > 9, d[4] == 0, let act = groupAction[String(files[i].prefix(4))], let bit = eilikActions.firstIndex(of: act) else { return }
             var p = 9, mine = Set<Look>()
@@ -55,20 +60,24 @@ final class Recognizer {
                 mine.insert(Look(fb[...]))
                 p = end
             }
-            lock.lock(); for l in mine { exact[l, default: 0] |= 1 << UInt32(bit) }; lock.unlock()
+            lock.lock(); for l in mine { learned[l, default: 0] |= 1 << UInt32(bit) }; lock.unlock()
         }
-        looks = exact.map { ($0.key, $0.value) }
-        return !looks.isEmpty
+        guard !learned.isEmpty else { return false }
+        let fresh = Known(exact: learned, looks: learned.map { ($0.key, $0.value) })
+        guardKnown.lock(); known = fresh; guardKnown.unlock()
+        return true
     }
 
     /// The one action this picture belongs to, or nil when it is unknown or used by several.
     func action(_ fb: [UInt8]) -> String? {
+        let known = now
+        guard fb.count == 1024, !known.looks.isEmpty else { return nil }        // still learning
         let l = Look(fb[...])
         if l.a == SIMD8<UInt64>() { return nil }        // blank: a blink or a pause
-        var found = exact[l]
+        var found = known.exact[l]
         if found == nil {
             var best = 13                               // up to 12 of 512 cells may differ
-            for (k, v) in looks { let d = l.distance(k); if d < best { best = d; found = v } else if d == best, best < 13 { found = (found ?? 0) | v } }
+            for (k, v) in known.looks { let d = l.distance(k); if d < best { best = d; found = v } else if d == best, best < 13 { found = (found ?? 0) | v } }
         }
         guard let found, found.nonzeroBitCount == 1 else { return nil }
         return eilikActions[found.trailingZeroBitCount]
@@ -99,9 +108,9 @@ struct Decider {
         if let found {
             unsure = 0
             if found == action { candidate = ""; votes = 0 }
-            else if found == candidate { votes += 1; if votes >= 3 { action = found; candidate = ""; votes = 0 } }
+            else if found == candidate { votes += 1; if votes >= 2 { action = found; candidate = ""; votes = 0 } }
             else { candidate = found; votes = 1 }
-        } else { unsure += 1; if unsure > 50 { action = "walk" } }          // about five seconds of nothing clear
+        } else { unsure += 1; if unsure > 12 { action = "walk" } }          // about six seconds of nothing clear
         let swung = arms.map { abs($0[0] - pos[0]) > 90 || abs($0[1] - pos[1]) > 90 } ?? false
         arms = pos
         return (action, swung)
@@ -155,6 +164,7 @@ final class EilikPlayer {
         session.dataTask(with: r) { [weak self] d, resp, _ in
             guard let self else { return }
             self.busy = false
+            if (resp as? HTTPURLResponse)?.statusCode == 403 { self.joined = false; self.onState?("Minecraft didn't accept Eilik's key. Restart Minecraft and try again."); return }
             guard let d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { self.joined = false; self.onState?("Waiting for Minecraft. Open a world with the Eilik player mod."); return }
             let res = j["result"] as? [String: Any], text = ((res?["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ((j["error"] as? [String: Any])?["message"] as? String) ?? "Minecraft gave no answer."
             self.joined = res != nil && res?["isError"] as? Bool != true

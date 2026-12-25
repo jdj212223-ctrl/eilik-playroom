@@ -89,6 +89,10 @@ final class Link {
     var onArms: (([Int]) -> Void)?
     /// Motor positions and screen, reported while Eilik runs itself.
     var onLook: (([Int], [UInt8]) -> Void)?
+    /// The screen hasn't changed for a while, or it just did.
+    var onStill: (() -> Void)?, onMoved: (() -> Void)?
+    var lookGap = 0.5, stillLimit = 50, restTime = 10.0
+    private var still = 0, lastSeen: [UInt8] = [], nextLook = 0.0
     private var watching = false
     var onState: ((_ state: String, _ message: String) -> Void)?
 
@@ -133,7 +137,7 @@ final class Link {
             guard let next else { return }
             guard fd >= 0 else { continue }
             do {
-                if next.mode == .watch { try look(); continue }
+                if next.mode == .watch { try look(); continue }          // paced inside
                 if watching {               // taking control back: start from where the arms really are, slowly
                     watching = false; lastFB = []
                     if let now = try readMotors(), now.allSatisfy({ $0 > 0 }) { current = now }
@@ -163,9 +167,9 @@ final class Link {
         if tune && gap < 0.5 { tuneUsed += gap } else { tuneUsed = max(0, tuneUsed - gap) }
         var next = current
         for i in 0..<4 {
+            // Eilik rests its arms beyond these limits. From there they come back in the same small steps.
             let goal = min(max(target[i], limits[i].lowerBound), limits[i].upperBound)
             next[i] = current[i] + min(max(goal - current[i], -maxStep), maxStep)
-            next[i] = min(max(next[i], limits[i].lowerBound), limits[i].upperBound)
         }
         guard next != current else { return }
         var data: [UInt8] = [4]
@@ -189,9 +193,20 @@ final class Link {
     /// target gets its new place as the target, so it gives way. The body and head stay as they are.
     /// Hands Eilik back to its own system once, then only reads.
     private func look() throws {
-        if !watching { _ = try request(.releaseDisplay, [0]); watching = true }
-        guard let pos = try readMotors(), let r = try request(.readDisplay), r.count == 1025 else { return }
-        onLook?(pos, Array(r[1...]))
+        let now = ProcessInfo.processInfo.systemUptime
+        if !watching { _ = try request(.releaseDisplay, [0]); watching = true; still = 0; lastSeen = []; nextLook = now + 1; return }
+        guard now >= nextLook else { return }
+        nextLook = now + lookGap
+        let pos = try readMotors(), r = try request(.readDisplay)
+        // Looking holds Eilik on its current face, so it is let go again after every look.
+        _ = try request(.releaseDisplay, [0])
+        guard let pos, let r, r.count == 1025 else { return }
+        let fb = Array(r[1...])
+        if fb == lastSeen {
+            still += 1
+            if still == stillLimit { still = 0; nextLook = now + restTime; onStill?() }     // maybe held anyway: leave it alone for a while
+        } else { still = 0; lastSeen = fb; onMoved?() }
+        onLook?(pos, fb)
     }
 
     private func followHands() throws {
@@ -215,7 +230,7 @@ final class Link {
     }
 
     private func goHome() {
-        guard !watching else { return }     // Eilik already runs itself
+        if watching { _ = try? request(.releaseDisplay, [0]); return }     // only let go: Eilik moves itself
         for _ in 0..<4 {
             lastMotor = 0
             guard (try? moveMotors(toward: [1500, 1500, 1500, 1500])) != nil else { return }
@@ -336,22 +351,28 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
     let link = Link()
     let agents = AgentServer()
     let recognizer = Recognizer(), player = EilikPlayer()
-    var decider = Decider(), playing = false, bodyRest: Int?
+    var decider = Decider(), playing = false, lastNews: (() -> Void)?, lastLook = 0.0, heartbeat: Timer?, stuckCount = 0
 
     /// Eilik's own actions become its Minecraft player's actions.
     func startPlaying() {
         guard !playing else { return }
-        playing = true; decider = Decider()
+        playing = true; decider = Decider(); lastNews = nil; stuckCount = 0
+        // Eilik is only looked at now and then, so its player is kept in the world in between.
+        heartbeat = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self, self.playing, ProcessInfo.processInfo.systemUptime - self.lastLook > 0.9 else { return }
+            self.lastNews?()
+        }
         tell(["t": "play", "on": true, "message": "Learning Eilik's faces…"])
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let ok = !recognizer.looks.isEmpty || recognizer.load()
+            let ok = recognizer.count > 0 || recognizer.load()
             DispatchQueue.main.async { [self] in
-                guard ok else { playing = false; return tell(["t": "play", "on": false, "message": "Install the official EnergizeLab app in Applications first. Eilik's faces are recognized with it."]) }
+                guard playing else { return }           // switched off again meanwhile
+                guard ok else { playing = false; heartbeat?.invalidate(); return tell(["t": "play", "on": false, "message": "Install the official EnergizeLab app in Applications first. Eilik's faces are recognized with it."]) }
                 tell(["t": "play", "on": true, "message": "Waiting for Minecraft. Open a world with the Eilik player mod."])
             }
         }
     }
-    func stopPlaying() { guard playing else { return }; playing = false; player.leave(); tell(["t": "play", "on": false, "message": ""]) }
+    func stopPlaying() { guard playing else { return }; playing = false; heartbeat?.invalidate(); lastNews = nil; player.leave(); tell(["t": "play", "on": false, "message": ""]) }
     var activity: NSObjectProtocol?
     var webTest: String?   // a song path; see --webtest below
     lazy var saveFile = webTest != nil || agentTestPort != nil ? FileManager.default.temporaryDirectory.appendingPathComponent("eilik-webtest-\(getpid()).json") : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -396,7 +417,20 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
                 guard self.playing else { return }
                 let (action, swing) = self.decider.see(found, pos)
                 self.tell(["t": "look", "pos": pos, "fb": Data(fb).base64EncodedString(), "action": action])
-                self.player.update(action: action, swing: swing, head: Double(pos[3] - 1500) / 200, body: Double(pos[2] - 1500) / 150, screen: Data(fb))
+                let head = Double(pos[3] - 1500) / 200, body = Double(pos[2] - 1500) / 150
+                self.lastLook = ProcessInfo.processInfo.systemUptime
+                self.lastNews = { [weak self] in self?.player.update(action: action, swing: false, head: head, body: body, screen: Data(fb)) }
+                self.player.update(action: action, swing: swing, head: head, body: body, screen: Data(fb))
+            }
+        }
+        link.onMoved = { [weak self] in DispatchQueue.main.async { self?.stuckCount = 0 } }
+        link.onStill = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, self.playing else { return }
+                self.stuckCount += 1
+                guard self.stuckCount >= 3 else { return }
+                self.stopPlaying()
+                self.tell(["t": "play", "on": false, "message": "Stopped, because Eilik has shown the same face for over a minute. If it stays like that, unplug it and plug it in again."])
             }
         }
         agents.onState = { [weak self] on, message in DispatchQueue.main.async { self?.tell(["t": "agents", "on": on, "message": message]) } }
@@ -551,8 +585,10 @@ if args.count == 3, args[1] == "--selftest" {
 if args.count == 4, args[1] == "--watchtest" {
     // Pretend Eilik on args[2], pretend Minecraft on port args[3]: the whole chain without a window.
     let link = Link(), rec = Recognizer(), player = EilikPlayer(port: UInt16(args[3])!)
-    let began = Date(); let ok = rec.load()
-    print("learned \(rec.looks.count) pictures: \(ok), \(Int(Date().timeIntervalSince(began)))s")
+    // Like the real app: faces are learned while Eilik is already being watched, here again and again.
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
+        for i in 0..<4 { let ok = rec.load(); if i == 3 { print("learned \(rec.count) pictures: \(ok)"); fflush(stdout) } }
+    }
     var dec = Decider(), said = ""
     player.onState = { if $0 != said { said = $0; print("player: \($0)"); fflush(stdout) } }
     link.onLook = { pos, fb in
@@ -560,8 +596,11 @@ if args.count == 4, args[1] == "--watchtest" {
         DispatchQueue.main.async { let (a, s) = dec.see(found, pos); player.update(action: a, swing: s, head: Double(pos[3] - 1500) / 200, body: Double(pos[2] - 1500) / 150, screen: Data(fb)) }
     }
     link.connect(args[2])
-    let t = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in link.submit(fb: [UInt8](repeating: 255, count: 1024), pos: [0, 9999, 0, 0], mode: .watch) }
-    RunLoop.main.run(until: Date().addingTimeInterval(12)); t.invalidate()
+    link.stillLimit = 6; link.restTime = 2
+    var stills = 0; link.onStill = { stills += 1 }
+    let t = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { _ in link.submit(fb: [UInt8](repeating: 255, count: 1024), pos: [0, 9999, 0, 0], mode: .watch) }
+    RunLoop.main.run(until: Date().addingTimeInterval(24)); t.invalidate()
+    print("still \(stills)")
     link.disconnect(wait: true)
     exit(0)
 }
