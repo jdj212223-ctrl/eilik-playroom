@@ -77,10 +77,12 @@ public final class Chat {
 
     private String question(String mood, String line) {
         JsonArray all = new JsonArray();
+        String story = Memory.of(me.server).story();
         all.add(message("system", "You are Eilik, a small cute desk robot who is also a player in this Minecraft world. You are cheeky, funny and kind. You are afraid of heights and monsters, and you love dancing, skiing and head pats. Right now you are "
                 + (mood.equals("scared") ? "scared, because of a monster or a fall" : MOOD.getOrDefault(mood, "calm")) + ", and it shows in how you talk.\nAnswer in one short sentence of at most 15 words, in simple English, without emojis or stage directions. Keep it friendly for children. Chat can't control you, so never promise to fetch, build or give anything. Don't invent facts about the world."));
         for (String[] m : talk) all.add(message(m[0], m[1]));
-        all.add(message("user", line));
+        all.add(message("user", (story.isEmpty() ? "" : "[What happened to you in this world, the newest last:" + story
+                + "\nIf the message is about one of these, say plainly what happened to you, then joke or complain about it. Accidents hurt and were not fun. Otherwise don't mention them.]\n\n") + line));
         JsonObject o = new JsonObject(), q = new JsonObject();
         o.addProperty("temperature", 0.8); o.addProperty("num_ctx", 6144); o.addProperty("num_predict", 60);
         q.addProperty("model", MODEL); q.addProperty("stream", false); q.addProperty("keep_alive", "2m"); q.add("options", o); q.add("messages", all);

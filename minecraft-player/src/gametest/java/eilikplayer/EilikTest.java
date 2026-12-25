@@ -84,12 +84,20 @@ public class EilikTest implements FabricGameTest {
             if (e != null && now == 335) start[0] = e.position();
             if (e != null && start[0] != null) moved[0] = Math.max(moved[0], e.position().distanceTo(start[0]));
             if (now == 100) { check.accept(e != null && e.level() == h.getLevel(), "Eilik's player joined"); check.accept(server.getPlayerList().getPlayers().contains(e), "Eilik is in the player list"); }
+            if (now == 105) {
+                server.overworld().getDataStorage().set("eilik_memory", new Memory());      // the test world may remember the last test
+                for (String news : new String[]{"Eilik was hit by the mountain railway", "Eilik was hit by the mountain railway", "Alex was hit by the mountain railway", "RACE OVER  Lauberhorn", " 3. Eilik  4:26.30", "<Siri> Eilik is silly"}) server.getPlayerList().broadcastSystemMessage(net.minecraft.network.chat.Component.literal(news), false);
+                String story = Memory.of(server).story(), want = "\n- You were hit by a train (2 times)\n- RACE OVER Lauberhorn, result: 3. you 4:26.30";
+                check.accept(story.equals(want), "Eilik remembers what happened to it, and only that" + story);
+                Memory m = new Memory(); for (int i = 0; i < 40; i++) m.add("Eilik fell " + i); check.accept(m.story().lines().count() == 13 && m.story().endsWith("fell 39"), "old memories fade");
+                try { var load = Memory.class.getDeclaredMethod("load", net.minecraft.nbt.CompoundTag.class); load.setAccessible(true); check.accept(((Memory) load.invoke(null, Memory.of(server).save(new net.minecraft.nbt.CompoundTag()))).story().equals(want), "memories are saved with the world"); } catch (ReflectiveOperationException x) { throw new RuntimeException(x); }
+            }
             if (now == 110) write.accept(person[0], "what a nice day");
             if (now == 114) write.accept(person[0], "Eilik, how are you?");
             if (now == 116) write.accept(person[0], "eilik eilik eilik");
             if (now == 145) {
                 check.accept(asked.size() == 1, "only a line with its name is answered, one at a time (" + asked.size() + ")");
-                check.accept(!asked.isEmpty() && asked.get(0).contains("how are you?") && asked.get(0).contains("dancing"), "the model hears the line and the robot's mood");
+                check.accept(!asked.isEmpty() && asked.get(0).contains("how are you?") && asked.get(0).contains("dancing") && asked.get(0).contains("You were hit by a train (2 times)"), "the model hears the line and the robot's mood");
                 check.accept(said.equals(java.util.List.of("<Eilik> Beep, hi Alex!")), "the answer is in the chat, cleaned up " + said);
                 try { Files.writeString(Path.of("asked.json"), asked.get(0)); } catch (Exception x) { throw new RuntimeException(x); }
             }
