@@ -62,17 +62,32 @@ const MOVES={
   pose:['My pose',(t,m)=>m.pose]
 };
 
-const base=()=>({kind:'face',eyes:'round',mouth:'none',extra:'none',size:1,gap:30,alive:true,text:'Hi!',px:'',move:'breathe',sound:'none',speed:1,big:.8,pose:[0,0,0,0]});
+const base=()=>({kind:'face',eyes:'round',mouth:'none',extra:'none',size:1,gap:30,alive:true,text:'Hi!',px:'',clock12:false,secs:false,move:'breathe',sound:'none',speed:1,big:.8,pose:[0,0,0,0]});
 const pack=c=>{const d=c.getContext('2d').getImageData(0,0,W,H).data,fb=new Uint8Array(1024);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(d[(y*W+x)*4]>127)fb[(y>>3)*W+x]|=1<<(y&7);return fb};
-function paintBits(c,fb,color=[255,255,255]){const x=c.getContext('2d'),im=x.createImageData(W,H);
-  for(let i=0;i<W*H;i++){const on=fb[((i/W|0)>>3)*W+i%W]>>((i/W|0)&7)&1;im.data.set(on?[...color,255]:[0,0,0,255],i*4)}x.putImageData(im,0,0)}
+function paintBits(c,fb,color=[255,255,255]){const x=c.getContext('2d'),im=x.createImageData(W,H),d=new Uint32Array(im.data.buffer),on=(0xff000000|color[2]<<16|color[1]<<8|color[0])>>>0;
+  for(let y=0,i=0;y<H;y++)for(let q=0;q<W;q++,i++)d[i]=fb[(y>>3)*W+q]>>(y&7)&1?on:0xff000000;x.putImageData(im,0,0)}
+
+/* The clock: every character gets a cell as wide as a 0, so nothing jumps about when the time changes. */
+function drawClock(c,m,d){
+  const two=n=>String(n).padStart(2,'0'),h=d.getHours(),hh=m.clock12?String(h%12||12):two(h),mm=two(d.getMinutes()),ss=two(d.getSeconds()),ap=h<12?'AM':'PM';
+  const font=s=>{c.font=`800 ${s}px ui-rounded,system-ui,sans-serif`},cell=s=>{font(s);return Math.ceil(c.measureText('0').width)};
+  const chars=(s,x,y,size)=>{const w=cell(size);c.textAlign='center';[...s].forEach((ch,i)=>c.fillText(ch,x+w*(i+.5),y));return w*s.length};
+  const small=m.secs?16:12;font(11);const side=m.secs?cell(16)*2:m.clock12?Math.ceil(c.measureText(ap).width):0;
+  let size=38;const total=()=>cell(size)*(hh.length+2)+10+(side?5+side:0);while(size>20&&total()>124)size-=2;
+  c.textBaseline='middle';let x=Math.round((W-total())/2);
+  x+=chars(hh,x,34,size);if(d.getMilliseconds()<500){const r=Math.max(2,size/14);for(const y of[27,41]){c.beginPath();c.arc(x+5,y,r,0,TAU);c.fill()}}
+  x+=10+chars(mm,x+10,34,size)+5;
+  if(m.secs)chars(ss,x,34+(size-small)*.3,small);
+  if(m.clock12){font(11);c.textAlign='left';c.fillText(ap,x,m.secs?34-size*.3:34+(size-12)*.3)}
+}
 
 const unb64=()=>new Uint8Array(1024);
 function drawFace(canvas,m,t){
   const c=canvas.getContext('2d',{willReadFrequently:true});
   c.setTransform(1,0,0,1,0,0);c.fillStyle='#000';c.fillRect(0,0,W,H);c.fillStyle=c.strokeStyle='#fff';
   if(m.kind==='draw'){paintBits(canvas,unb64(m.px));return}
+  if(m.kind==='clock'){drawClock(c,m,new Date());return}
   if(m.kind==='words'){
     const s=m.text||' ';c.textBaseline='middle';c.textAlign='left';
     let size=40;const font=()=>{c.font=`800 ${size}px ui-rounded,system-ui,sans-serif`};font();
@@ -91,7 +106,7 @@ function drawFace(canvas,m,t){
 /* ---------- Robot preview ---------- */
 const face=screenCanvas(), glow=screenCanvas(), robot=$('robot');
 function drawRobot(p){
-  const r=robot.getBoundingClientRect(),d=devicePixelRatio||1,w=Math.round(r.width*d),h=Math.round(r.height*d);
+  const r=robot.getBoundingClientRect(),d=light?1:devicePixelRatio||1,w=Math.round(r.width*d),h=Math.round(r.height*d);
   if(!w||!h)return;
   if(robot.width!==w||robot.height!==h){robot.width=w;robot.height=h}
   const c=robot.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);
@@ -125,7 +140,7 @@ function ghoul(c,x,y,k,open){   // a pale face with hollow eyes; open = how wide
   for(let i=-2;i<3;i++){const w=1.3,t=9+open*5-(2.5+open*8)*.95,b=9+open*5+(2.5+open*8)*.95;c.beginPath();c.moveTo(i*2.6-w,t);c.lineTo(i*2.6+w,t);c.lineTo(i*2.6,t+2+open*4);c.fill();c.beginPath();c.moveTo(i*2.6-w,b);c.lineTo(i*2.6+w,b);c.lineTo(i*2.6,b-2-open*4);c.fill()}
   c.restore()}
 const GAMES={
-  climb:{name:"Don't Look Down",about:"Something is climbing up after you. Pump Eilik's arms to get away.",keys:'No Eilik? Tap the space bar to climb.',
+  climb:{name:"Don't Look Down",about:"Something is climbing up after you. Pump Eilik's arms to get away.",keys:'No Eilik? Tap the space bar to climb.',rec:['climb','m'],demo:{gap:.25,h:12,step:3,intro:0},
     make:()=>({t:0,h:0,gap:1,step:0,dark:0,beat:0,lunge:5,dead:0,intro:3}),
     run(g,dt,inp){
       if(g.dead){g.dead+=dt;return}
@@ -148,7 +163,7 @@ const GAMES={
       else{c.strokeStyle='#fff';line(c,3,()=>{const r=Math.sin(g.t*9)*4;c.moveTo(48,y+10);c.lineTo(38,y-8+r);c.lineTo(54,y-18+r);c.moveTo(80,y+10);c.lineTo(90,y-8-r);c.lineTo(74,y-18-r)});ghoul(c,64,y+4,.85+near*.35,.25+near*.6)}
       if(g.intro>0){c.fillStyle='#000';c.fillRect(0,20,W,26);c.fillStyle='#fff';put(c,g.intro>1?'CLIMB!':'GO',64,33,20,'center')}
       else{c.fillStyle='#000';c.fillRect(0,0,30,12);c.fillStyle='#fff';put(c,Math.floor(g.h)+'m',2,6,10)}}},
-  pong:{name:'Arm Pong',about:'Each arm is a paddle. Raise and lower them to hit the ball. First to 5 wins.',keys:'No Eilik? Left side: W and S. Right side: up and down arrows.',
+  pong:{name:'Arm Pong',about:'Each arm is a paddle. Raise and lower them to hit the ball. First to 5 wins.',keys:'No Eilik? Left side: W and S. Right side: up and down arrows.',demo:{s:[2,3]},
     make:()=>({p:[32,32],s:[0,0],x:64,y:32,vx:44,vy:18,wait:3,won:0}),
     run(g,dt,inp){
       inp.arms.forEach((a,i)=>{g.p[i]=inp.live?32-a*24:g.p[i]+inp.push[i]*70*dt;g.p[i]=clamp(g.p[i],8,56)});
@@ -158,5 +173,59 @@ const GAMES={
       if((i?g.x>=wall:g.x<=wall)&&Math.abs(g.y-g.p[i])<11&&Math.abs(g.x-wall)<6){g.vx=-Math.sign(g.vx)*Math.min(100,Math.abs(g.vx)*1.07);g.vy=clamp(g.vy+(g.y-g.p[i])*3,-60,60);g.x=wall;note1(0,.06,i?660:520,i?660:520,.15,'square')}
       else if(g.x<-3||g.x>W+3){const w=g.x<0?1:0;g.s[w]++;note1(0,.3,300,140,.2);if(g.s[w]>=5){g.won=w+1;SFX.tada[1]()}Object.assign(g,{x:64,y:32,vx:w?-44:44,vy:(Math.random()-.5)*50,wait:1})}},
     draw(c,g){if(g.won){put(c,g.won===1?'LEFT':'RIGHT',64,22,22,'center');put(c,'WINS!',64,46,18,'center');return}
-      for(let y=2;y<H;y+=8)c.fillRect(63,y,2,4);put(c,g.s[0],50,9,14,'center');put(c,g.s[1],78,9,14,'center');rr(c,2,g.p[0]-9,4,18,2);rr(c,W-6,g.p[1]-9,4,18,2);c.beginPath();c.arc(g.x,g.y,2.5,0,TAU);c.fill()}}
+      for(let y=2;y<H;y+=8)c.fillRect(63,y,2,4);put(c,g.s[0],50,9,14,'center');put(c,g.s[1],78,9,14,'center');rr(c,2,g.p[0]-9,4,18,2);rr(c,W-6,g.p[1]-9,4,18,2);c.beginPath();c.arc(g.x,g.y,2.5,0,TAU);c.fill()}},
+  catch:{name:'Star Catcher',about:'Stars fly in from the right. Raise and lower the arm on the right to catch them in your net, and let the rings go by.',keys:'No Eilik? Up and down arrows, or W and S.',rec:['catch','stars'],
+    demo:{y:26,n:7,wait:0,things:[{x:52,y:22,v:40},{x:84,y:46,v:40,rock:1},{x:112,y:14,v:40}]},
+    make:()=>({y:32,n:0,lives:3,t:0,next:.5,wait:2,things:[],over:0}),
+    run(g,dt,inp){
+      if(g.over){g.over+=dt;return}
+      g.y=clamp(inp.live?32-inp.arms[1]*24:g.y+clamp(inp.push[0]+inp.push[1],-1,1)*80*dt,9,55);
+      if(g.wait>0){g.wait-=dt;return}
+      g.t+=dt;g.next-=dt;
+      if(g.next<=0){g.next=Math.max(.5,1.4-g.t*.012)*(.7+Math.random()*.6);g.things.push({x:W+6,y:10+Math.random()*44,v:38+Math.min(45,g.t*.6),rock:g.t>6&&Math.random()<.28?1:0})}
+      for(const s of g.things){const was=s.x;s.x-=s.v*dt;
+        if(was>16&&s.x<=16&&Math.abs(s.y-g.y)<11){s.gone=1;if(s.rock){g.lives--;note1(0,.25,200,90,.2,'sawtooth')}else{g.n++;note1(0,.07,880,1320,.12)}}
+        else if(s.x<-6){s.gone=1;if(!s.rock){g.lives--;note1(0,.3,300,140,.2)}}}
+      g.things=g.things.filter(s=>!s.gone);
+      if(g.lives<=0){g.over=.001;g.record=g.n>best.catch;if(g.record){best.catch=g.n;store()}}},
+    draw(c,g){
+      if(g.over){put(c,'GAME OVER',64,15,15,'center');put(c,g.n+(g.n===1?' star':' stars'),64,36,16,'center');if(g.record)put(c,'NEW BEST',64,56,10,'center');return}
+      line(c,2,()=>{c.moveTo(16,g.y-9);c.lineTo(16,g.y+9);c.arc(16,g.y,9,Math.PI/2,Math.PI*1.5);c.moveTo(7,g.y);c.lineTo(0,g.y)});
+      for(const s of g.things){if(s.rock)line(c,2,()=>c.arc(s.x,s.y,4,0,TAU));else{c.save();c.translate(s.x,s.y);c.scale(.42,.42);EYES.star[1](c);c.restore()}}
+      put(c,g.n,64,7,11,'center');for(let i=0;i<g.lives;i++)rr(c,W-7-i*7,3,5,5,2);
+      if(g.wait>0){c.fillStyle='#000';c.fillRect(0,20,W,26);c.fillStyle='#fff';put(c,'CATCH!',64,33,20,'center')}}},
+  balance:{name:'Balance',about:'A ball rolls on a beam. Raise one arm and lower the other to tilt it, and keep the ball on while the wind picks up.',keys:'No Eilik? Left side: W and S. Right side: up and down arrows.',rec:['balance','seconds'],
+    demo:{a:[.5,-.5],u:.4,wait:0,t:12,wind:.8},
+    make:()=>({a:[0,0],u:0,v:0,t:0,wind:0,wait:2,over:0,ph:Math.random()*TAU}),
+    run(g,dt,inp){
+      if(g.over){g.over+=dt;return}
+      g.a=g.a.map((a,i)=>clamp(inp.live?inp.arms[i]:a-inp.push[i]*1.6*dt,-1,1));
+      if(g.wait>0){g.wait-=dt;return}
+      g.t+=dt;const amp=Math.min(1.3,.15+g.t*.025);g.wind=amp*(Math.sin(g.t*.8+g.ph)+.5*Math.sin(g.t*2.1+g.ph*2));
+      g.v+=((g.a[0]-g.a[1])*1.2+g.wind)*dt;g.v*=1-.5*dt;g.u+=g.v*dt;     // the ball rolls toward the lower arm
+      if(Math.abs(g.u)>1.05){g.over=.001;note1(0,.4,400,90,.2);const n=Math.floor(g.t);g.record=n>best.balance;if(g.record){best.balance=n;store()}}},
+    draw(c,g){
+      if(g.over){put(c,'FELL OFF',64,15,16,'center');put(c,Math.floor(g.t)+' s',64,36,16,'center');if(g.record)put(c,'NEW BEST',64,56,10,'center');return}
+      c.beginPath();c.moveTo(64,46);c.lineTo(57,62);c.lineTo(71,62);c.fill();
+      c.save();c.translate(64,44);c.rotate((g.a[0]-g.a[1])*.14);line(c,3,()=>{c.moveTo(-46,0);c.lineTo(46,0)});c.beginPath();c.arc(g.u*46,-7,5,0,TAU);c.fill();c.restore();
+      put(c,Math.floor(g.t)+'s',2,6,10);const w=clamp(g.wind,-1.5,1.5)*9;if(Math.abs(w)>2)line(c,2,()=>{c.moveTo(110-w,6);c.lineTo(110+w,6);c.moveTo(110+w-Math.sign(w)*4,2);c.lineTo(110+w,6);c.lineTo(110+w-Math.sign(w)*4,10)});
+      if(g.wait>0){c.fillStyle='#000';c.fillRect(0,12,W,22);c.fillStyle='#fff';put(c,'STEADY!',64,23,18,'center')}}},
+  quick:{name:'Quick Draw',about:'For two. Keep your arm down. When Eilik says GO, be the first to raise it. First to 3 wins.',keys:'No Eilik? Left player: W. Right player: up arrow.',
+    demo:{phase:'go',s:[1,2]},
+    make:()=>({s:[0,0],phase:'ready',t:1.5,base:[0,0],who:0,foul:0,won:0}),
+    run(g,dt,inp){
+      if(g.won)return;
+      const up=[0,1].map(i=>inp.live?inp.arms[i]>g.base[i]+.35:inp.push[i]<0),first=up[0]&&up[1]?(Math.random()<.5?0:1):up[0]?0:up[1]?1:-1;
+      const point=(who,foul)=>{g.who=who;g.foul=foul;g.s[who]++;g.phase='show';g.t=1.8;note1(0,.2,foul?220:660,foul?120:990,.2,foul?'sawtooth':'sine')};
+      g.t-=dt;
+      if(g.phase==='ready'){if(inp.live)g.base=[...inp.arms];else if(first>=0)g.t=Math.max(g.t,.6);if(g.t<=0){g.phase='wait';g.t=1.5+Math.random()*3.5}}
+      else if(g.phase==='wait'){if(first>=0)point(1-first,1);else if(g.t<=0){g.phase='go';note1(0,.15,880,880,.2,'square')}}
+      else if(g.phase==='go'){if(first>=0)point(first,0)}
+      else if(g.t<=0){if(g.s[g.who]>=3){g.won=g.who+1;SFX.tada?.[1]()}else{g.phase='ready';g.t=1.5}}},
+    draw(c,g){if(g.won){put(c,g.won===1?'LEFT':'RIGHT',64,22,22,'center');put(c,'WINS!',64,46,18,'center');return}
+      put(c,g.s[0],10,9,14,'center');put(c,g.s[1],118,9,14,'center');
+      if(g.phase==='ready')put(c,'ARMS DOWN',64,36,15,'center');
+      else if(g.phase==='wait'){for(let i=-1;i<2;i++){c.beginPath();c.arc(64+i*14,36,3,0,TAU);c.fill()}}
+      else if(g.phase==='go'){rr(c,22,16,84,40,10);c.fillStyle='#000';put(c,'GO!',64,37,30,'center');c.fillStyle='#fff'}
+      else{put(c,(g.who?'RIGHT':'LEFT')+(g.foul?' +1':'!'),64,g.foul?44:36,g.foul?14:22,'center');if(g.foul)put(c,g.who?'TOO SOON, LEFT':'TOO SOON, RIGHT',64,26,11,'center')}}}
 };

@@ -8,11 +8,13 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Looks at the game ten times a second and tells Eilik Playroom, which must be running on this computer. */
+/** Looks at the game ten times a second, or four times on a slow computer, and tells Eilik Playroom, which must be running on this computer. */
 public final class Watcher implements Runnable {
     private static final AtomicBoolean STARTED = new AtomicBoolean();
     private final int port = Integer.getInteger("eilik.port", 47831);
     private long quietUntil;
+    /** Slow computers get a rest: -Deilik.light=true or false decides, otherwise two processor cores or fewer count as slow. */
+    private final int pause = Boolean.parseBoolean(System.getProperty("eilik.light", String.valueOf(Runtime.getRuntime().availableProcessors() <= 2))) ? 250 : 100;
 
     public static void start() {
         if (!STARTED.compareAndSet(false, true)) return;
@@ -35,7 +37,7 @@ public final class Watcher implements Runnable {
         AtomicReference<Throwable> problem = new AtomicReference<>();
         while (true) {
             try {
-                Thread.sleep(100);
+                Thread.sleep(pause);
                 Object client = game.client();
                 if (client == null) continue;
                 if (asked.compareAndSet(false, true)) {

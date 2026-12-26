@@ -404,6 +404,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
         link.onArms = { [weak self] p in DispatchQueue.main.async { self?.tell(["t": "arms", "pos": p]) } }
         play.onChange = { [weak self] on, phase, message in self?.tell(["t": "play", "on": on, "phase": phase.rawValue, "message": message]) }
         play.onLook = { [weak self] pos, fb, action in self?.tell(["t": "look", "pos": pos, "fb": Data(fb).base64EncodedString(), "action": action]) }
+        play.onTeach = { [weak self] message, busy, counts in self?.tell(["t": "teach", "message": message, "busy": busy, "counts": counts]) }
         agents.onState = { [weak self] on, message in DispatchQueue.main.async { self?.tell(["t": "agents", "on": on, "message": message]) } }
         agents.handle = { [weak self] path, body, reply in
             guard let self else { return reply(#"{"error":"closing"}"#) }
@@ -431,6 +432,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
             tell(["t": "load", "json": saved])
             tell(["t": "app", "path": Bundle.main.executablePath ?? ""])
             tell(["t": "ports", "ports": findPorts()])
+            play.report()
             if agentTestPort != nil { tell(["t": "agentsOn"]) }
             if let song = webTest { runWebTest(song) }
         case "addSongs": addSongs()
@@ -444,6 +446,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDe
         case "agents":
             if b["on"] as? Bool == true { agents.start(port: agentTestPort ?? agentPort) } else { agents.stop(); tell(["t": "agents", "on": false, "message": ""]) }
         case "play": if b["on"] as? Bool == true { play.start() } else { play.stop() }
+        case "teach": if let a = b["action"] as? String { play.teach(a) }
+        case "forget": play.forget()
         case "copy":
             guard let s = b["text"] as? String else { return }
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
@@ -566,6 +570,26 @@ if args.count == 4, args[1] == "--watchtest" {
     RunLoop.main.run(until: Date().addingTimeInterval(54)); t.invalidate()
     play.stop()
     link.disconnect(wait: true)
+    exit(0)
+}
+if args.count == 4, args[1] == "--teachtest" {
+    // Pretend Eilik on args[2] shows one face, then another. Both are taught, saved in args[3], and must be told apart afterwards.
+    let file = URL(fileURLWithPath: args[3]), link = Link(), rec = Recognizer(taughtFile: file), play = PlaySession(link: link, player: EilikPlayer(port: 1), recognizer: rec)
+    play.teachTime = 3
+    play.onTeach = { m, busy, counts in print("teach \(busy ? "busy" : "idle") \(counts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")) | \(m)"); fflush(stdout) }
+    var seen: [String] = []
+    link.connect(args[2])
+    play.teach("dance")                 // the switch is still off: must be refused
+    play.start()
+    let t = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { _ in link.submit(fb: [UInt8](repeating: 0x3C, count: 1024), pos: [1500, 1500, 1500, 1500], mode: play.mode) }
+    func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+    wait(1); play.teach("dance"); wait(5)
+    play.teach("sleep"); wait(5)
+    let again = Recognizer(taughtFile: file)            // what a fresh start of the app would know
+    link.onLook = { _, fb in seen.append(again.action(fb) ?? "?") }
+    play.teach("walk"); wait(4)         // only to keep looking a while longer, now at the first face again; nothing is collected
+    t.invalidate(); play.stop(); link.disconnect(wait: true)
+    print("seen \(Set(seen).sorted().joined(separator: ","))")
     exit(0)
 }
 if args.count == 3, args[1] == "--gametest" {

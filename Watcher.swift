@@ -29,6 +29,13 @@ struct Look: Hashable {
             bit += 32
         }
     }
+    var isBlank: Bool { a == SIMD8<UInt64>() }
+    var hex: String { (0..<8).map { String(format: "%016llx", a[$0]) }.joined() }
+    init?(hex: String) {
+        guard hex.count == 128 else { return nil }
+        var i = hex.startIndex
+        for k in 0..<8 { let j = hex.index(i, offsetBy: 16); guard let v = UInt64(hex[i..<j], radix: 16) else { return nil }; a[k] = v; i = j }
+    }
     func distance(_ o: Look) -> Int { let x = a ^ o.a; var n = 0; for i in 0..<8 { n += x[i].nonzeroBitCount }; return n }
 }
 
@@ -36,10 +43,66 @@ final class Recognizer {
     /// Everything learned: each known picture, and the actions it appears in. Never changed once made, only replaced.
     private struct Known { let exact: [Look: UInt32], looks: [(Look, UInt32)] }
     private var known = Known(exact: [:], looks: [])
+    /// Faces from the EnergizeLab app, and faces the user taught from their own Eilik. Both guarded by guardKnown.
+    private var official: [Look: UInt32] = [:], taught: [Look: UInt32] = [:]
+    private let taughtFile: URL
+
+    init(taughtFile: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Eilik Playroom/faces.json")) {
+        self.taughtFile = taughtFile
+        // Saved as action name -> pictures, each picture 8 numbers written as 128 hex digits.
+        if let d = try? Data(contentsOf: taughtFile), let j = try? JSONSerialization.jsonObject(with: d) as? [String: [String]] {
+            for (name, pics) in j { guard let bit = eilikActions.firstIndex(of: name) else { continue }
+                for hex in pics { if let l = Look(hex: hex) { taught[l, default: 0] |= 1 << UInt32(bit) } } }
+        }
+        rebuild()
+    }
+
+    private func rebuild() {       // call with guardKnown free
+        guardKnown.lock()
+        var all = official
+        for (l, bits) in taught { all[l, default: 0] |= bits }
+        known = Known(exact: all, looks: all.map { ($0.key, $0.value) })
+        guardKnown.unlock()
+    }
+
+    /// How many taught pictures each action has.
+    var taughtCounts: [String: Int] {
+        guardKnown.lock(); defer { guardKnown.unlock() }
+        var out: [String: Int] = [:]
+        for (_, bits) in taught { for (i, name) in eilikActions.enumerated() where bits >> UInt32(i) & 1 == 1 { out[name, default: 0] += 1 } }
+        return out
+    }
+
+    /// Remembers these pictures as one action, and saves them. A picture taught for two actions counts for neither.
+    func teach(_ action: String, _ looks: Set<Look>) {
+        guard let bit = eilikActions.firstIndex(of: action), !looks.isEmpty else { return }
+        guardKnown.lock(); for l in looks { taught[l, default: 0] |= 1 << UInt32(bit) }; guardKnown.unlock()
+        rebuild(); save()
+    }
+
+    func forget() {
+        guardKnown.lock(); taught = [:]; guardKnown.unlock()
+        rebuild(); save()
+    }
+
+    private func save() {
+        guardKnown.lock(); let copy = taught; guardKnown.unlock()
+        var j: [String: [String]] = [:]
+        for (l, bits) in copy { for (i, name) in eilikActions.enumerated() where bits >> UInt32(i) & 1 == 1 { j[name, default: []].append(l.hex) } }
+        try? FileManager.default.createDirectory(at: taughtFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONSerialization.data(withJSONObject: j).write(to: taughtFile, options: .atomic)
+    }
     private let guardKnown = NSLock()       // looking and learning happen on different threads
     private var now: Known { guardKnown.lock(); defer { guardKnown.unlock() }; return known }
     var count: Int { now.looks.count }
-    static let folder = "/Applications/EnergizeLab.app/Contents/Frameworks/resource/EL/format_bz/e/"
+    /// The folder with Eilik's official faces. They come inside the EnergizeLab app, whatever its file is called and
+    /// whichever Applications folder it is in. Other EnergizeLab apps, like the USB Updater, don't have them.
+    static let folder: String = {
+        let inside = "/Contents/Frameworks/resource/EL/format_bz/e/", fm = FileManager.default
+        let places = ["/Applications", NSHomeDirectory() + "/Applications"]
+        let apps = ["/Applications/EnergizeLab.app"] + places.flatMap { p in ((try? fm.contentsOfDirectory(atPath: p)) ?? []).filter { $0.hasSuffix(".app") }.sorted().map { p + "/" + $0 } }
+        return (apps.first { fm.fileExists(atPath: $0 + inside) } ?? apps[0]) + inside
+    }()
 
     /// Reads the official face animations from the user's own EnergizeLab app. Returns false when it isn't installed.
     func load() -> Bool {
@@ -63,8 +126,8 @@ final class Recognizer {
             lock.lock(); for l in mine { learned[l, default: 0] |= 1 << UInt32(bit) }; lock.unlock()
         }
         guard !learned.isEmpty else { return false }
-        let fresh = Known(exact: learned, looks: learned.map { ($0.key, $0.value) })
-        guardKnown.lock(); known = fresh; guardKnown.unlock()
+        guardKnown.lock(); official = learned; guardKnown.unlock()
+        rebuild()
         return true
     }
 
@@ -196,31 +259,58 @@ final class PlaySession {
     /// (still on, phase, message)
     var onChange: ((Bool, Phase, String) -> Void)?
     var onLook: (([Int], [UInt8], String) -> Void)?
+    /// Teaching: for a few seconds every face Eilik shows is collected, then remembered as one action.
+    private var teaching: (action: String, until: Double, looks: Set<Look>)?
+    var teachTime = 6.0
+    /// (message, still watching, how many pictures each action has)
+    var onTeach: ((String, Bool, [String: Int]) -> Void)?
 
     init(link: Link, player: EilikPlayer, recognizer: Recognizer) {
         self.link = link; self.player = player; self.recognizer = recognizer
         player.onState = { [weak self] in self?.answered($0) }
         link.onLook = { [weak self] pos, fb in
             guard let self else { return }
-            let found = self.recognizer.action(fb)
-            DispatchQueue.main.async { self.saw(pos, fb, found) }
+            let found = self.recognizer.action(fb), l = Look(fb[...])
+            DispatchQueue.main.async { if !l.isBlank { self.teaching?.looks.insert(l) }; self.saw(pos, fb, found) }
         }
         link.onMoved = { [weak self] in DispatchQueue.main.async { self?.stuck = 0 } }
         link.onStill = { [weak self] in DispatchQueue.main.async { self?.stoodStill() } }
     }
 
     /// What the motors and screen should be doing right now.
-    var mode: MotorMode { phase == .waiting ? .free : phase == .playing ? .watch : .pose }
+    var mode: MotorMode { phase == .playing || (teaching != nil && phase == .waiting) ? .watch : phase == .waiting ? .free : .pose }
+
+    /// Starts watching Eilik for one action. The switch must be on, so that Eilik runs itself.
+    func teach(_ action: String) {
+        guard eilikActions.contains(action) else { return }
+        guard on else { onTeach?("Turn on the switch above first.", false, recognizer.taughtCounts); return }
+        guard teaching == nil else { return }
+        guard phase == .waiting || phase == .playing else { onTeach?("Wait a moment, Eilik is busy joining.", false, recognizer.taughtCounts); return }
+        teaching = (action, ProcessInfo.processInfo.systemUptime + teachTime, [])
+        onTeach?("Watching Eilik for \(Int(teachTime)) seconds…", true, recognizer.taughtCounts)
+    }
+
+    func forget() { teaching = nil; recognizer.forget(); onTeach?("Forgot everything it was taught.", false, recognizer.taughtCounts) }
+    /// Tells the page what has been taught so far.
+    func report() { onTeach?("", teaching != nil, recognizer.taughtCounts) }
+
+    private func finishTeaching() {
+        guard let t = teaching, ProcessInfo.processInfo.systemUptime >= t.until else { return }
+        teaching = nil
+        recognizer.teach(t.action, t.looks)
+        let n = t.looks.count
+        onTeach?(n == 0 ? "Saw no face. Is Eilik awake and connected?" : "Learned \(n) \(n == 1 ? "picture" : "pictures") for \(t.action).", false, recognizer.taughtCounts)
+    }
 
     func start() {
         guard !on else { return }
         on = true; ready = false; failed = 0; stuck = 0; go(.waiting, "Learning Eilik's faces…")
         heartbeat = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.beat() }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let ok = recognizer.count > 0 || recognizer.load()
+            // Without any known face Eilik's player still joins, walks, and shows Eilik's real screen. It just can't tell a dance from a nap yet.
+            _ = recognizer.load()
             DispatchQueue.main.async { [self] in
                 guard on else { return }                // switched off again meanwhile
-                guard ok else { return stop("Install the official EnergizeLab app in Applications first. Eilik's faces are recognized with it.") }
                 ready = true
                 if phase == .waiting { go(.waiting, "Waiting for Minecraft. Open a world with the Eilik player mod.") }
             }
@@ -230,6 +320,7 @@ final class PlaySession {
     func stop(_ why: String = "") {
         guard on else { return }
         on = false; heartbeat?.invalidate(); lastNews = nil; phase = .waiting
+        if teaching != nil { teaching = nil; onTeach?("", false, recognizer.taughtCounts) }
         player.leave()
         onChange?(false, .waiting, why)
     }
@@ -237,6 +328,7 @@ final class PlaySession {
     private func go(_ p: Phase, _ message: String) { phase = p; said = message; onChange?(true, p, message) }
 
     private func beat() {
+        finishTeaching()
         guard on, ready else { return }
         let now = ProcessInfo.processInfo.systemUptime
         switch phase {

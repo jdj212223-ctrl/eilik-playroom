@@ -3,6 +3,6 @@ package eilikmod;
 public final class Snapshot {
     public boolean inWorld, dead, sleeping, burning, underwater, creeperHissing, monsterNear;
     public float health, maxHealth;
-    public int food, level;
-    public double y;
+    public int food, level, monsters;
+    public double x, y, z;
 }

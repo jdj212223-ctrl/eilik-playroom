@@ -22,10 +22,12 @@ codesign --verify --strict "$APP"
 # This one checks motor timing, so nothing else runs beside it.
 python3 -B test/fake_eilik.py "$BIN" || { echo "Tests failed. Nothing was released."; exit 1; }
 node test/tune_test.js & E=$!
+node test/games_test.js & I=$!
 python3 -B test/agents_test.py "$BIN" & F=$!
 "$WORK/src/minecraft-mod/build.sh" & G=$!
 python3 -B test/watch_test.py "$BIN" & H=$!
-OK=1; for p in $E $F $G $H; do wait $p || OK=0; done
+python3 -B test/teach_test.py "$BIN" & J=$!
+OK=1; for p in $E $F $G $H $I $J; do wait $p || OK=0; done
 [ $OK = 1 ] || { echo "Tests failed. Nothing was released."; exit 1; }
 
 mkdir -p "$WORK/src/minecraft-player/build/gametest"
